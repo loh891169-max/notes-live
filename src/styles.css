@@ -1,0 +1,212 @@
+:root {
+  --bg: #f2f3f5;
+  --paper: #ffffff;
+  --ink: #1c1c1e;
+  --muted: #6e6e73;
+  --accent: #0a84ff;
+  --danger: #ff3b30;
+  --border: #d1d1d6;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overscroll-behavior: none;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+#app {
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+/* ---------- Notebook list ---------- */
+
+.list-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.list-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + var(--safe-top)) 14px 10px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--border);
+}
+
+.list-header h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.btn {
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  font-size: 15px;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn-danger {
+  color: var(--danger);
+}
+
+.list-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 14px calc(10px + var(--safe-bottom));
+}
+
+.notebook-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 10px;
+  padding: 14px;
+}
+
+.notebook-open {
+  flex: 1;
+  text-align: left;
+}
+
+.notebook-open .name {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.notebook-open .meta {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.empty-hint {
+  color: var(--muted);
+  text-align: center;
+  margin-top: 40px;
+  font-size: 15px;
+}
+
+/* ---------- Editor ---------- */
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: calc(8px + var(--safe-top)) 10px 8px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--border);
+}
+
+.tool-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  font-size: 19px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tool-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+
+.swatch.active {
+  border-color: var(--ink);
+}
+
+.toolbar-sep {
+  width: 1px;
+  height: 28px;
+  background: var(--border);
+  margin: 0 2px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.page-indicator {
+  font-size: 14px;
+  color: var(--muted);
+  padding: 0 4px;
+}
+
+.paper-outer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+}
+
+.paper {
+  position: relative;
+  background: var(--paper);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.18);
+  /* A4 aspect: width = height * 595/842 */
+  height: 100%;
+  aspect-ratio: 595 / 842;
+  max-width: 100%;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+.paper canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
