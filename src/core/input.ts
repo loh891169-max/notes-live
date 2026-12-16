@@ -13,9 +13,13 @@ export interface InputCallbacks {
   onStrokeEnd(): void;
   /** Pencil eraser tilt (buttons bit 5) — used to erase nearest stroke. */
   onEraser?(point: Point): void;
+  /** When true, non-pen pointers (finger/mouse) may drive a stroke too —
+   *  used by the eraser tool so it works with any pointer. */
+  allowsOther?(e: PointerEvent): boolean;
 }
 
 let activePenId: number | null = null;
+let activeOtherId: number | null = null;
 
 export class PenInput {
   constructor(private el: HTMLElement, private cb: InputCallbacks) {
@@ -30,12 +34,24 @@ export class PenInput {
   private block = (e: Event) => e.preventDefault();
 
   private down = (e: PointerEvent) => {
-    if (e.pointerType !== 'pen') return; // finger: no drawing
-    if (activePenId !== null) return; // single-stroke policy
-    activePenId = e.pointerId;
-    this.el.setPointerCapture(e.pointerId);
+    if (e.pointerType !== 'pen') {
+      // Finger/mouse only allowed when the app opts in (eraser tool).
+      if (!this.cb.allowsOther || !this.cb.allowsOther(e)) return;
+      if (activePenId !== null || activeOtherId !== null) return; // single-stroke
+      activeOtherId = e.pointerId;
+    } else {
+      if (activePenId !== null || activeOtherId !== null) return; // single-stroke
+      activePenId = e.pointerId;
+    }
+    // Capture may throw if the pointer already went inactive (fast taps,
+    // synthetic events); the stroke should still start without it.
+    try {
+      this.el.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
     const pt = this.cb.toPage(e.clientX, e.clientY);
-    if ((e.buttons & 32) !== 0 && this.cb.onEraser) {
+    if (e.pointerType === 'pen' && (e.buttons & 32) !== 0 && this.cb.onEraser) {
       this.cb.onEraser(pt);
       return;
     }
@@ -43,7 +59,8 @@ export class PenInput {
   };
 
   private move = (e: PointerEvent) => {
-    if (e.pointerType !== 'pen' || e.pointerId !== activePenId) return;
+    const expected = e.pointerType === 'pen' ? activePenId : activeOtherId;
+    if (e.pointerId !== expected) return;
     // Coalesced events give us the full Apple Pencil sample stream.
     const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
     const pts: Point[] = [];
@@ -54,14 +71,16 @@ export class PenInput {
   };
 
   private up = (e: PointerEvent) => {
-    if (e.pointerId !== activePenId) return;
+    if (e.pointerId !== activePenId && e.pointerId !== activeOtherId) return;
     activePenId = null;
+    activeOtherId = null;
     this.cb.onStrokeEnd();
   };
 
   private cancel = (e: PointerEvent) => {
-    if (e.pointerId !== activePenId) return;
+    if (e.pointerId !== activePenId && e.pointerId !== activeOtherId) return;
     activePenId = null;
+    activeOtherId = null;
     this.cb.onStrokeEnd();
   };
 }

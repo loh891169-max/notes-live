@@ -1,5 +1,5 @@
 // Cache-first service worker for full offline use.
-const CACHE = 'notes-v2';
+const CACHE = 'notes-v4';
 const PRECACHE = [
   './',
   './index.html',

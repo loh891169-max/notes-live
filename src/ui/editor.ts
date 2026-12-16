@@ -1,4 +1,4 @@
-// Editor view: one A4 page at a time, pen/highlighter/text tools, page
+// Editor view: one A4 page at a time, pen/highlighter/text/eraser tools, page
 // navigation, and PDF export. All persistence goes through IndexedDB.
 
 import { PAGE_WIDTH } from '../core/page-model';
@@ -9,7 +9,7 @@ import { TextTool } from '../core/tools/text';
 import { loadNotebooks, loadPages, loadContent, saveContent, addPage, deletePage } from '../storage/db';
 import { exportNotebookPdf, shareOrDownload } from '../core/pdf-export';
 
-type Tool = 'pen' | 'highlighter' | 'text';
+type Tool = 'pen' | 'highlighter' | 'text' | 'eraser';
 
 const COLORS = ['#1a1a1a', '#1e56d6', '#d63030', '#1e8e4e'];
 const ERASE_RADIUS_PT = 14;
@@ -49,6 +49,7 @@ export async function openEditor(
   const penBtn = mkToolBtn('✎', 'Pen (Apple Pencil)');
   const hlBtn = mkToolBtn('▨', 'Highlighter (Apple Pencil)');
   const txtBtn = mkToolBtn('T', 'Text (tap page to type)');
+  const eraserBtn = mkToolBtn('⌫', 'Eraser (tap strokes to delete — any pointer)');
 
   const sep1 = document.createElement('div');
   sep1.className = 'toolbar-sep';
@@ -80,7 +81,7 @@ export async function openEditor(
   exportBtn.textContent = 'Export PDF';
 
   toolbar.append(
-    backBtn, penBtn, hlBtn, txtBtn, sep1,
+    backBtn, penBtn, hlBtn, txtBtn, eraserBtn, sep1,
     ...swatches, spacer,
     prevBtn, indicator, nextBtn, addBtn, delBtn, sep2, exportBtn
   );
@@ -134,18 +135,43 @@ export async function openEditor(
   // ----- Pen input ---------------------------------------------------------
   let liveStroke: Stroke | null = null;
 
+  function eraseAt(pt: Point): void {
+    const r2 = ERASE_RADIUS_PT * ERASE_RADIUS_PT;
+    // Remove the most recently drawn stroke touching the erased point.
+    for (let i = content.strokes.length - 1; i >= 0; i--) {
+      const s = content.strokes[i];
+      if (s.points.some((p) => dist2(p, pt) <= r2)) {
+        content.strokes.splice(i, 1);
+        renderer.setContent(content);
+        dirty = true;
+        scheduleSave();
+        break;
+      }
+    }
+  }
+
   const penInput = new PenInput(paper, {
     toPage: (cx, cy) => {
       const { x, y } = renderer.clientToPage(cx, cy);
       return { x, y, p: 0.5 };
     },
+    // The eraser tool works with any pointer (finger/mouse/pencil).
+    allowsOther: () => tool === 'eraser',
     onStrokeStart: (pt) => {
       if (tool === 'text') return;
       textTool.commit();
+      if (tool === 'eraser') {
+        eraseAt(pt);
+        return;
+      }
       liveStroke = { tool, color, points: [pt] };
       renderer.setLiveStroke(liveStroke);
     },
     onStrokeMove: (pts) => {
+      if (tool === 'eraser') {
+        for (const p of pts) eraseAt(p);
+        return;
+      }
       if (!liveStroke) return;
       liveStroke.points.push(...pts);
       renderer.setLiveStroke(liveStroke);
@@ -160,18 +186,7 @@ export async function openEditor(
     },
     onEraser: (pt) => {
       if (tool === 'text') return;
-      const r2 = ERASE_RADIUS_PT * ERASE_RADIUS_PT;
-      // Remove the most recently drawn stroke touching the erased point.
-      for (let i = content.strokes.length - 1; i >= 0; i--) {
-        const s = content.strokes[i];
-        if (s.points.some((p) => dist2(p, pt) <= r2)) {
-          content.strokes.splice(i, 1);
-          renderer.setContent(content);
-          dirty = true;
-          scheduleSave();
-          break;
-        }
-      }
+      eraseAt(pt);
     },
   });
 
@@ -182,10 +197,12 @@ export async function openEditor(
     penBtn.classList.toggle('active', t === 'pen');
     hlBtn.classList.toggle('active', t === 'highlighter');
     txtBtn.classList.toggle('active', t === 'text');
+    eraserBtn.classList.toggle('active', t === 'eraser');
   };
   penBtn.addEventListener('click', () => setTool('pen'));
   hlBtn.addEventListener('click', () => setTool('highlighter'));
   txtBtn.addEventListener('click', () => setTool('text'));
+  eraserBtn.addEventListener('click', () => setTool('eraser'));
 
   const setColor = (c: string): void => {
     color = c;
