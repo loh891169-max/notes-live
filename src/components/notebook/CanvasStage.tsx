@@ -7,7 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { Camera, SceneObject, ShapeObject, StrokeObject, TextObject, Vec } from '../../db/types';
+import type { Camera, SceneObject, ShapeObject, StrokeObject, StrokePoint, TextObject, Vec } from '../../db/types';
 import { useEditor } from '../../state/editor';
 import { useTheme } from '../../state/theme';
 import {
@@ -62,12 +62,16 @@ export function CanvasStage() {
   const draft = useRef<SceneObject | null>(null);
   const pointers = useRef(new Map<number, Vec & { type: string }>());
   const penAt = useRef(-Infinity);
-  /** When the first finger landed, and the view at that moment. */
-  const touchStart = useRef<{ at: number; camera: Camera } | null>(null);
+  /** Ignored touches that are still on the screen. */
+  const palms = useRef(new Set<number>());
+  /** When the first finger landed, and the page at that moment. */
+  const touchStart = useRef<{ at: number; camera: Camera; objects: SceneObject[] } | null>(null);
   const pinch = useRef<{ dist: number; center: Vec; camera: Camera } | null>(null);
   const spaceDown = useRef(false);
   const editingRef = useRef<EditingText | null>(null);
   const drawRef = useRef<() => void>(() => undefined);
+  /** The finished page, kept while a stroke is drawn so each frame only adds that stroke. */
+  const backdrop = useRef<{ canvas: HTMLCanvasElement; of: unknown[] } | null>(null);
 
   const [tool, setToolState] = useState(() => useEditor.getState().tool);
   const [editing, setEditing] = useState<EditingText | null>(null);
@@ -91,19 +95,39 @@ export function CanvasStage() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const st = useEditor.getState();
-    const selected = st.objects.filter((o) => st.selectedIds.includes(o.id));
-    renderScene(ctx, st.objects, st.camera, {
+    const { dark } = useTheme.getState();
+    const view = {
       width: size.current.w,
       height: size.current.h,
       dpr: size.current.dpr,
+      dark,
+      pages: st.layout === 'a4' ? st.pageCount : undefined,
+    };
+    const selected = st.objects.filter((o) => st.selectedIds.includes(o.id));
+    if (gesture.current?.kind === 'draw') {
+      const of = [st.objects, st.camera, st.selectedIds, st.pageCount, dark, size.current];
+      const kept = (backdrop.current ??= { canvas: document.createElement('canvas'), of: [] });
+      if (!of.every((v, i) => v === kept.of[i])) {
+        kept.canvas.width = canvas.width;
+        kept.canvas.height = canvas.height;
+        kept.of = of;
+        const onImageLoad = () => {
+          kept.of = [];
+          schedule();
+        };
+        renderScene(kept.canvas.getContext('2d')!, st.objects, st.camera, { ...view, selected, onImageLoad });
+      }
+      renderScene(ctx, [], st.camera, { ...view, selected: [], draft: draft.current, backdrop: kept.canvas });
+      return;
+    }
+    renderScene(ctx, st.objects, st.camera, {
+      ...view,
       selected,
       draft: draft.current,
       marquee:
         gesture.current?.kind === 'marquee'
           ? normalizeBounds(gesture.current.start.x, gesture.current.start.y, gesture.current.end.x, gesture.current.end.y)
           : undefined,
-      dark: useTheme.getState().dark,
-      pages: st.layout === 'a4' ? st.pageCount : undefined,
       editingId: editingRef.current?.id ?? null,
       onImageLoad: schedule,
     });
@@ -470,13 +494,16 @@ export function CanvasStage() {
     st.setSelection([]);
   };
 
+  /** Undoes what a palm did, with no redo to bring it back. */
+  const revert = () => {
+    useEditor.getState().undo();
+    useEditor.setState({ future: [] });
+  };
+
   /** Drops what a touch had started, putting back anything it moved or erased. */
   const cancelGesture = () => {
     const g = gesture.current;
-    if (g && 'pushed' in g && g.pushed) {
-      useEditor.getState().undo();
-      useEditor.setState({ future: [] });
-    }
+    if (g && 'pushed' in g && g.pushed) revert();
     draft.current = null;
     gesture.current = null;
     pinch.current = null;
@@ -488,9 +515,17 @@ export function CanvasStage() {
     if (!canvas || e.button === 2) return;
     // Keep focus on the DOM text overlay we are about to open instead of the canvas.
     e.preventDefault();
-    // Palm rejection: ignore touches while the pencil is down or has just been near...
+    // Palm rejection: ignore touches while the pencil is down or has just been near,
+    // and any that join an ignored one still resting on the screen...
     const held = Array.from(pointers.current.values());
-    if (e.pointerType === 'touch' && (held.some((p) => p.type === 'pen') || e.timeStamp - penAt.current < PALM_MS)) return;
+    if (e.pointerType === 'touch') {
+      // Primary means no other touch is down, so a lift was missed.
+      if (e.isPrimary) palms.current.clear();
+      if (palms.current.size || held.some((p) => p.type === 'pen') || e.timeStamp - penAt.current < PALM_MS) {
+        palms.current.add(e.pointerId);
+        return;
+      }
+    }
     // preventDefault also stops the browser moving focus, so do it here: this
     // commits open text and frees the keyboard from the title, slider or a button.
     const focused = document.activeElement as HTMLElement | null;
@@ -500,19 +535,29 @@ export function CanvasStage() {
       // That click only finished the typing.
       if (typing) return;
     }
-    const { camera, touchDraw, setTouchDraw, setCamera } = useEditor.getState();
+    const { camera, objects, touchDraw, setTouchDraw, setCamera } = useEditor.getState();
     if (e.pointerType === 'pen') {
       penAt.current = e.timeStamp;
       if (touchDraw === null) setTouchDraw(false);
       // ...and drop a palm that landed first, with whatever it started.
       if (held.some((p) => p.type === 'touch')) {
-        for (const [id, p] of pointers.current) if (p.type === 'touch') pointers.current.delete(id);
+        for (const [id, p] of pointers.current) {
+          if (p.type !== 'touch') continue;
+          pointers.current.delete(id);
+          palms.current.add(id);
+        }
         cancelGesture();
-        const palm = touchStart.current;
-        if (palm && e.timeStamp - palm.at < PALM_MS) setCamera(palm.camera);
+      }
+      const palm = touchStart.current;
+      touchStart.current = null;
+      if (palm && e.timeStamp - palm.at < PALM_MS) {
+        // It may have lifted already and left a mark.
+        const { past, objects: now } = useEditor.getState();
+        if (now !== palm.objects && past[past.length - 1]?.objects === palm.objects) revert();
+        setCamera(palm.camera);
       }
     } else if (e.pointerType === 'touch' && held.length === 0) {
-      touchStart.current = { at: e.timeStamp, camera };
+      touchStart.current = { at: e.timeStamp, camera, objects };
     }
     const st = useEditor.getState();
     const screen = screenPoint(e);
@@ -584,12 +629,11 @@ export function CanvasStage() {
         const stroke: StrokeObject = {
           id: newId(),
           type: 'stroke',
-          points: [{ x: world.x, y: world.y, p: pressureOf(e) }],
+          points: [inkPoint(world, e.pointerType, e.pressure)],
           color: st.inkColor,
           width: st.strokeWidth,
           bbox: { x: world.x, y: world.y, w: 0, h: 0 },
         };
-        if (stroke.points[0].p === undefined) delete stroke.points[0].p;
         draft.current = stroke;
         gesture.current = { kind: 'draw', stroke };
         schedule();
@@ -693,9 +737,16 @@ export function CanvasStage() {
         for (const ev of events) {
           const p = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
           const w = onStartPage(g.stroke.points[0], screenToWorld(p, st.camera));
-          if (last && Math.hypot(w.x - last.x, w.y - last.y) < 0.4 / Math.max(1, st.camera.zoom)) continue;
-          const pressure = e.pointerType === 'pen' ? ev.pressure : undefined;
-          const point = pressure === undefined ? { x: w.x, y: w.y } : { x: w.x, y: w.y, p: pressure };
+          const point = inkPoint(w, e.pointerType, ev.pressure);
+          if (last && Math.hypot(w.x - last.x, w.y - last.y) < 0.4 / Math.max(1, st.camera.zoom)) {
+            // A dot is as thick as its hardest press. A new object, because drawn ink is cached.
+            const [dot] = g.stroke.points;
+            if (g.stroke.points.length === 1 && (point.p ?? 0) > (dot.p ?? 0)) {
+              g.stroke = { ...g.stroke, points: [{ ...dot, p: point.p }] };
+              draft.current = g.stroke;
+            }
+            continue;
+          }
           g.stroke.points.push(point);
           if (g.stroke.points.length > 12000) break;
         }
@@ -780,6 +831,7 @@ export function CanvasStage() {
   }
 
   function onPointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
+    palms.current.delete(e.pointerId);
     if (!pointers.current.delete(e.pointerId)) return;
     if (e.pointerType === 'pen') penAt.current = e.timeStamp;
     // The system took this touch back, usually because it was a palm.
@@ -907,7 +959,7 @@ function keepOnPage(objects: SceneObject[], dx: number, dy: number): Vec {
   return { x: dx + offset.x, y: dy + offset.y };
 }
 
-function pressureOf(e: ReactPointerEvent): number | undefined {
-  if (e.pointerType !== 'pen') return undefined;
-  return e.pressure;
+/** Only a pencil has real pressure; other ink keeps one width. */
+function inkPoint({ x, y }: Vec, pointerType: string, pressure: number): StrokePoint {
+  return pointerType === 'pen' ? { x, y, p: pressure } : { x, y };
 }

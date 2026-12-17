@@ -76,6 +76,12 @@ describe('simplifyPoints', () => {
 });
 
 describe('splitStroke (pixel eraser)', () => {
+  it('keeps changes in pressure in the ink that is left', () => {
+    const original = stroke(line(0, 100).map((pt) => ({ ...pt, p: pt.x === 50 ? 0.9 : 0.2 })));
+    const [left] = splitStroke(original, [{ x: 100, y: 0 }], 4, makeId);
+    expect(left.points.find((pt) => pt.x === 50)?.p).toBe(0.9);
+  });
+
   it('splits a stroke into two pieces and keeps its style', () => {
     const original = stroke(line(0, 100));
     const pieces = splitStroke(original, [{ x: 50, y: 0 }], 4, makeId);

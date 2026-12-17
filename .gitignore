@@ -5,3 +5,4 @@ dist
 .playwright-mcp
 shot-*.png
 .impeccable/
+test-results/

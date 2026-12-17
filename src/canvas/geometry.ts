@@ -182,7 +182,7 @@ export function splitStroke(
     .filter((points) => points.length >= 2)
     .map((run) => {
       // Drop the interpolated points again so the curve keeps its shape.
-      const points = simplifyPoints(run, 0.01);
+      const points = simplifyPoints(run, 0.01, stroke.width * 2);
       return { ...stroke, id: makeId(), points, bbox: boundsOfPoints(points, stroke.width / 2 + 1) };
     });
 }

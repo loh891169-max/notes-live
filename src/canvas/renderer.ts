@@ -18,6 +18,8 @@ export interface RenderOptions {
   marquee?: { x: number; y: number; w: number; h: number };
   /** Set for A4 notebooks: draw this many pages and clip content to them. */
   pages?: number;
+  /** This scene already rendered at the same size: draw only `draft` on top of it. */
+  backdrop?: HTMLCanvasElement;
 }
 
 type Ink = { width: number; path: Path2D };
@@ -232,11 +234,17 @@ export function renderScene(
 ) {
   const { width, height, dpr } = opts;
   palette = opts.dark ? DARK : LIGHT;
+  if (opts.backdrop) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(opts.backdrop, 0, 0);
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = opts.pages ? palette.desk : palette.paper;
-  ctx.fillRect(0, 0, width, height);
-  if (!opts.pages && opts.showGrid !== false) drawGrid(ctx, camera, width, height);
+  if (!opts.backdrop) {
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = opts.pages ? palette.desk : palette.paper;
+    ctx.fillRect(0, 0, width, height);
+    if (!opts.pages && opts.showGrid !== false) drawGrid(ctx, camera, width, height);
+  }
 
   const view = {
     x: -camera.x / camera.zoom,
@@ -254,11 +262,13 @@ export function renderScene(
       const page = pageRect(i);
       sheets.rect(page.x, page.y, page.w, page.h);
     }
-    ctx.fillStyle = palette.paper;
-    ctx.fill(sheets);
-    ctx.strokeStyle = palette.edge;
-    ctx.lineWidth = 1 / camera.zoom;
-    ctx.stroke(sheets);
+    if (!opts.backdrop) {
+      ctx.fillStyle = palette.paper;
+      ctx.fill(sheets);
+      ctx.strokeStyle = palette.edge;
+      ctx.lineWidth = 1 / camera.zoom;
+      ctx.stroke(sheets);
+    }
     ctx.clip(sheets);
   }
   for (const obj of objects) {
