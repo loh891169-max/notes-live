@@ -23,7 +23,8 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
 
   const revRef = useRef(0);
   const saved = useRef<ReturnType<typeof useEditor.getState> | null>(null);
-  const thumbnailOf = useRef<unknown>(null);
+  /** What the stored preview shows. */
+  const thumbnailOf = useRef<Pick<ReturnType<typeof useEditor.getState>, 'objects' | 'paper'> | null>(null);
   const inFlight = useRef<Promise<boolean> | null>(null);
   const again = useRef<{ thumbnail?: boolean } | null>(null);
 
@@ -32,7 +33,8 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     if (!st.notebookId) return true;
     // Once another tab has won, this one must not write again.
     if (st.status === 'conflict') return false;
-    const newThumbnail = opts?.thumbnail && st.objects !== thumbnailOf.current;
+    const newThumbnail = 
+      opts?.thumbnail && (st.objects !== thumbnailOf.current?.objects || st.paper !== thumbnailOf.current?.paper);
     // Saving content makes other tabs with this notebook stop saving, so only do it when needed.
     const content = newThumbnail || hasChanges(st, saved.current);
     if (!content && st.camera === saved.current?.camera) return true;
@@ -76,7 +78,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
         await saveCamera(st.notebookId, st.camera, revRef.current);
       }
       saved.current = st;
-      if (newThumbnail) thumbnailOf.current = st.objects;
+      if (newThumbnail) thumbnailOf.current = { objects: st.objects, paper: st.paper };
       st.markSaved();
       return true;
     } catch (err) {
@@ -133,7 +135,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
         revRef.current = scene?.rev ?? 0;
         useEditor.getState().openNotebook(notebook, scene);
         saved.current = useEditor.getState();
-        thumbnailOf.current = saved.current.objects;
+        thumbnailOf.current = { objects: saved.current.objects, paper: saved.current.paper };
         const objects = applyDrafts(saved.current.objects, takeDrafts(notebookId));
         // Otherwise they are cleared once the text put back is saved.
         if (objects === saved.current.objects) clearDrafts(notebookId);
@@ -165,9 +167,9 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
         (!state.interacting && state.objects !== previous.objects) ||
         state.title !== previous.title ||
         state.pageCount !== previous.pageCount;
-      if (!content && (state.interacting || state.camera === previous.camera)) return;
+      if (!content && (state.interacting || (state.camera === previous.camera && state.paper === previous.paper))) return;
       window.clearTimeout(timer);
-      // Work is saved at once; only panning and zooming wait.
+      // Work is saved at once. Panning, zooming and the page look wait: a colour picker changes many times a second.
       if (content) void persistRef.current();
       else timer = window.setTimeout(() => void persistRef.current(), 600);
     });

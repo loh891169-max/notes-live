@@ -108,7 +108,7 @@ export function CanvasStage() {
     };
     const selected = st.objects.filter((o) => st.selectedIds.includes(o.id));
     if (gesture.current?.kind === 'draw') {
-      const of = [st.objects, st.camera, st.selectedIds, st.pageCount, dark, size.current];
+      const of = [st.objects, st.camera, st.selectedIds, st.pageCount, st.paper, dark, size.current];
       const kept = (backdrop.current ??= { canvas: document.createElement('canvas'), of: [] });
       if (!of.every((v, i) => v === kept.of[i])) {
         kept.canvas.width = canvas.width;
@@ -933,7 +933,7 @@ export function CanvasStage() {
       />
       <div ref={eraserCursorRef} className="eraser-cursor" />
       {isBlank && !editing && (
-        <p className="canvas-hint">{isA4 ? 'Draw on the page.' : 'Draw anywhere.'} Press ? for shortcuts.</p>
+        <p className="canvas-hint" style={{ backgroundColor: paper?.color }}>{isA4 ? 'Draw on the page.' : 'Draw anywhere.'} Press ? for shortcuts.</p>
       )}
       {editing && (
         <TextEditor

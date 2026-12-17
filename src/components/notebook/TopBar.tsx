@@ -4,6 +4,7 @@ import { HelpDialog } from '../HelpDialog';
 import { useEditor } from '../../state/editor';
 import { Icon } from '../Icon';
 import { ThemeToggle } from '../ThemeToggle';
+import { PageDialog } from './PageDialog';
 
 export function TopBar({ onBack }: { onBack: () => void }) {
   const title = useEditor((s) => s.title);
@@ -13,6 +14,7 @@ export function TopBar({ onBack }: { onBack: () => void }) {
   const isA4 = useEditor((s) => s.layout === 'a4');
   const before = useRef(title);
   const [help, setHelp] = useState(false);
+  const [page, setPage] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -72,10 +74,14 @@ export function TopBar({ onBack }: { onBack: () => void }) {
           {busy ? 'Exporting…' : 'PDF'}
         </button>
       )}
+      <button className="icon-btn" onClick={() => setPage(true)} aria-label="Page and colors" title="Page and colors">
+        <Icon name="palette" size={18} />
+      </button>
       <button className="icon-btn" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Shortcuts (?)">
         ?
       </button>
       <ThemeToggle />
+      {page && <PageDialog onClose={() => setPage(false)} />}
       {help && <HelpDialog onClose={() => setHelp(false)} />}
     </header>
   );

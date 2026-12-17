@@ -91,6 +91,8 @@ export type Layout = 'infinite' | 'a4';
 export const PATTERNS = ['plain', 'dots', 'grid'] as const;
 export type Pattern = (typeof PATTERNS)[number];
 
+export const defaultPattern = (layout: Layout): Pattern => (layout === 'a4' ? 'plain' : 'dots');
+
 /** How the page looks. A missing colour follows light or dark mode. */
 export interface Paper {
   pattern: Pattern;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { recolorStrokes } from '../canvas/ink';
 import { onDark } from '../canvas/renderer';
 import { PAGE_GAP, PAGE_H, removePage } from '../canvas/pages';
 import type { SceneObject } from '../db/types';
@@ -47,6 +48,24 @@ describe('remapBackup', () => {
   it('rejects other files', () => {
     expect(() => remapBackup({ format: 'else' })).toThrow();
     expect(() => remapBackup(null)).toThrow();
+  });
+});
+
+describe('recolorStrokes', () => {
+  const bbox = { x: 0, y: 0, w: 1, h: 1 };
+  const objects = [
+    { id: 'p', type: 'stroke', points: [], color: '#111111', width: 1, bbox },
+    { id: 'q', type: 'stroke', points: [], color: '#222222', width: 1, bbox },
+    { id: 's', type: 'shape', shape: 'rect', ...bbox, stroke: '#111111', fill: 'none', strokeWidth: 1, bbox },
+    { id: 't', type: 'text', ...bbox, text: 'x', fontSize: 1, color: '#111111', fontFamily: '', bbox },
+    image('i', 0),
+  ] as SceneObject[];
+  const colors = (list: SceneObject[]) => list.map((o) => (o.type === 'shape' ? o.stroke : 'color' in o ? o.color : null));
+
+  it('changes one colour, or every colour, on lines and shapes only', () => {
+    expect(colors(recolorStrokes(objects, '#111111', '#ff0000'))).toEqual(['#ff0000', '#222222', '#ff0000', '#111111', null]);
+    expect(colors(recolorStrokes(objects, 'all', '#ff0000'))).toEqual(['#ff0000', '#ff0000', '#ff0000', '#111111', null]);
+    expect(colors(objects)[0]).toBe('#111111');
   });
 });
 

@@ -12,6 +12,7 @@ describe('hasChanges', () => {
     expect(hasChanges({ ...saved, objects: [] }, saved)).toBe(true);
     expect(hasChanges({ ...saved, pageCount: 2 }, saved)).toBe(true);
     expect(hasChanges({ ...saved, title: 'u' }, saved)).toBe(true);
+    expect(hasChanges({ ...saved, paper: { pattern: 'grid' } }, saved)).toBe(true);
     expect(hasChanges(saved, null)).toBe(true);
   });
 });

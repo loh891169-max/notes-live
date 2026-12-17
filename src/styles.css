@@ -46,6 +46,10 @@ button {
   cursor: pointer;
 }
 
+::selection {
+  background: color-mix(in srgb, var(--blue) 30%, transparent);
+}
+
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
@@ -129,6 +133,9 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
+  width: 100%;
+  max-width: 1250px;
+  margin: 0 auto;
   padding: 24px 40px;
 }
 
@@ -474,6 +481,11 @@ textarea:focus-visible {
   padding: 20px 22px 4px;
 }
 
+/* Lines the cross up with the fields below, not the edge of its hover area. */
+.modal-head .icon-btn {
+  margin-right: -6px;
+}
+
 .modal-head h2 {
   margin: 0;
   font-size: 17px;
@@ -524,10 +536,10 @@ textarea:focus-visible {
   font-size: 14px;
 }
 
-.field input:focus {
+.field input:not(.swatch):focus {
   outline: none;
-  border-color: var(--ink-soft);
-  box-shadow: 0 0 0 3px rgba(30, 29, 26, 0.06);
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
 }
 
 .swatches {
@@ -542,10 +554,10 @@ textarea:focus-visible {
   width: 32px;
   height: 32px;
   padding: 0;
-  border: 2px solid transparent;
+  border: 0;
   border-radius: 50%;
   color: rgba(255, 255, 255, 0.92);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
   transition: transform 0.12s ease;
 }
 
@@ -579,6 +591,11 @@ textarea:focus-visible {
   padding: 0 18px;
   border-bottom: 1px solid var(--line);
   background: #faf8f2;
+}
+
+/* Long titles give way, not the buttons. */
+.notebook-topbar > :not(.notebook-title) {
+  flex-shrink: 0;
 }
 
 .back-btn {
@@ -631,7 +648,7 @@ textarea:focus-visible {
 
 .notebook-title:focus {
   outline: none;
-  border-color: var(--line);
+  border-color: var(--field-line);
   background: #fff;
 }
 
@@ -847,6 +864,8 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
+  /* Otherwise centring with left: 50% leaves it half the screen, and it wraps. */
+  width: max-content;
   max-width: calc(100vw - 32px);
   padding: 7px 11px;
   border: 1px solid var(--line);
@@ -1055,7 +1074,22 @@ textarea:focus-visible {
 @media (max-width: 760px) {
   .library-head {
     flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 14px 10px;
     padding: 18px 20px;
+  }
+
+  /* Theme button beside the name, the rest in one row below. */
+  .library-head .head-actions {
+    display: contents;
+  }
+
+  .brand {
+    flex: 1 0 calc(100% - 54px);
+  }
+
+  .head-actions .btn.primary {
+    margin-left: auto;
   }
 
   .brand-sub {
@@ -1080,8 +1114,12 @@ textarea:focus-visible {
   }
 
   .notebook-topbar {
-    gap: 8px;
-    padding: 0 10px;
+    gap: 2px;
+    padding: 0 6px;
+  }
+
+  .notebook-dot {
+    display: none;
   }
 
   .back-btn span {
@@ -1093,6 +1131,7 @@ textarea:focus-visible {
   }
 
   .save-status {
+    padding-right: 8px;
     font-size: 0;
     gap: 0;
   }
@@ -1123,7 +1162,6 @@ textarea:focus-visible {
     bottom: 78px;
     flex-wrap: wrap;
     justify-content: center;
-    width: max-content;
     max-width: calc(100vw - 20px);
   }
 
@@ -1134,8 +1172,8 @@ textarea:focus-visible {
   }
 }
 
-/* Below this the bottom row has no room for both bars. */
-@media (max-width: 1100px) {
+/* Below this the bottom row has no room for both bars. Touch targets are bigger, so there it never does. */
+@media (max-width: 1260px), (pointer: coarse) {
   .zoom-controls {
     top: 12px;
     right: 12px;
@@ -1198,9 +1236,28 @@ textarea:focus-visible {
     flex-wrap: wrap;
     justify-content: center;
   }
+
+  .option-group .btn + .btn {
+    margin-left: 6px;
+  }
+
+  /* Safari zooms the whole page in on a field with smaller text. */
+  .field input,
+  .notebook-title {
+    font-size: 16px;
+  }
+
+  .field input {
+    height: 44px;
+  }
 }
 
 @media (pointer: coarse) and (min-width: 761px) {
+  /* The toolbar below is taller here. */
+  .tool-options {
+    bottom: 88px;
+  }
+
   .tool-btn {
     width: 44px;
     height: 44px;
@@ -1225,9 +1282,44 @@ textarea:focus-visible {
   }
 }
 
+.btn:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Beside the page rather than over it, so colours can be judged while picking. */
+.modal-backdrop.side {
+  place-items: start end;
+  padding: 64px 12px 12px;
+  background: none;
+  backdrop-filter: none;
+}
+
+.modal-backdrop.side .modal {
+  max-height: calc(100dvh - 76px);
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  .modal-backdrop.side {
+    place-items: end center;
+  }
+
+  .modal-backdrop.side .modal {
+    max-height: 60dvh;
+  }
+}
+
 .layouts {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+/* A second task in the same panel. */
+.recolor {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
 }
 
 .swatches {
@@ -1243,6 +1335,11 @@ textarea:focus-visible {
   border-radius: 50%;
   background: conic-gradient(#e66, #ec5, #6c6, #5cc, #66e, #c5c, #e66);
   cursor: pointer;
+}
+
+.field input.swatch:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .field input.swatch::-webkit-color-swatch-wrapper {
@@ -1314,10 +1411,6 @@ textarea:focus-visible {
 [data-theme='dark'] :is(.field input, .notebook-title:focus) {
   background: #1e1e1e;
   border-color: var(--field-line);
-}
-
-[data-theme='dark'] .field input:focus {
-  border-color: var(--accent);
 }
 
 [data-theme='dark'] :is(.tool-btn:not(.active), .zoom-btn) {
@@ -1422,9 +1515,15 @@ textarea:focus-visible {
 .canvas-hint {
   position: absolute;
   top: 50%;
-  left: 0;
-  right: 0;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 28px);
   margin: 0;
+  padding: 4px 10px;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  /* The page colour, so grid lines do not run through the words. */
+  background: var(--canvas);
   text-align: center;
   color: var(--ink-faint);
   pointer-events: none;
@@ -1468,14 +1567,35 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
+@media (max-width: 760px) {
+  .shortcuts div {
+    grid-template-columns: 2fr 3fr;
+  }
+}
+
 .shortcuts dd {
   margin: 0;
   color: var(--ink-soft);
 }
 
+/* Only the middle scrolls, so the title and the buttons are always in reach. */
 .modal {
+  display: flex;
+  flex-direction: column;
   max-height: calc(100dvh - 32px);
+}
+
+.modal-body {
+  min-height: 0;
   overflow-y: auto;
+}
+
+.modal-body .modal-foot {
+  padding: 18px 0;
+}
+
+.modal-text + .field {
+  margin-top: 18px;
 }
 
 @media (pointer: coarse) {
@@ -1504,7 +1624,7 @@ textarea:focus-visible {
 }
 
 /* Stay clear of the zoom row, which moves to the top here. */
-@media (max-width: 1100px) {
+@media (max-width: 1260px), (pointer: coarse) {
   .notice {
     top: 72px;
   }
@@ -1573,7 +1693,13 @@ a.btn {
     padding: 0;
   }
 
+  /* Always four in one row, however narrow the card. */
+  .card-actions {
+    flex-wrap: nowrap;
+  }
+
   .card-actions .icon-btn {
-    width: 40px;
+    flex: 0 1 44px;
+    min-width: 0;
   }
 }

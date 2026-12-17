@@ -6,7 +6,7 @@ import { duplicateSelected } from '../../canvas/actions';
 
 const WIDTHS = [1.5, 2.5, 4.5, 8];
 const TEXT_SIZES: Array<[string, number]> = [['S', 16], ['M', 24], ['L', 40]];
-const COLOR_NAMES = ['Black', 'Red', 'Blue', 'Green', 'Orange', 'Purple'];
+export const COLOR_NAMES = ['Black', 'Red', 'Blue', 'Green', 'Orange', 'Purple'];
 
 export function ToolOptions() {
   const tool = useEditor((s) => s.tool);
@@ -49,25 +49,27 @@ export function ToolOptions() {
   return (
     <div className="tool-options" role="group" aria-label="Tool options">
       {isShape && (
-        <div className="option-group">
-          {(['rect', 'ellipse', 'arrow'] as const).map((kind) => (
-            <button
-              key={kind}
-              className={`mini-btn ${shapeKind === kind ? 'active' : ''}`}
-              onClick={() => setShapeKind(kind)}
-              title={kind === 'rect' ? 'Rectangle' : kind === 'ellipse' ? 'Ellipse' : 'Arrow'}
-              aria-label={`${kind} shape`}
-              aria-pressed={shapeKind === kind}
-            >
-              <ShapeGlyph kind={kind} />
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="option-group">
+            {(['rect', 'ellipse', 'arrow'] as const).map((kind) => (
+              <button
+                key={kind}
+                className={`mini-btn ${shapeKind === kind ? 'active' : ''}`}
+                onClick={() => setShapeKind(kind)}
+                title={kind === 'rect' ? 'Rectangle' : kind === 'ellipse' ? 'Ellipse' : 'Arrow'}
+                aria-label={`${kind} shape`}
+                aria-pressed={shapeKind === kind}
+              >
+                <ShapeGlyph kind={kind} />
+              </button>
+            ))}
+          </div>
+          <span className="options-sep" />
+        </>
       )}
 
       {(isPen || isShape || isText) && (
         <>
-          <span className="options-sep" />
           <div className="option-group colors">
             {INK_COLORS.map((color) => (
               <button

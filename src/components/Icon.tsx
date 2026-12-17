@@ -23,6 +23,7 @@ export type IconName =
   | 'edit'
   | 'download'
   | 'upload'
+  | 'palette'
   | 'sun'
   | 'moon';
 
@@ -81,6 +82,12 @@ const paths: Record<IconName, React.ReactNode> = {
   edit: <path d="M4 20l4-1L20 7a2.1 2.1 0 00-3-3L5 16zM14 6l3 3" />,
   download: <path d="M12 4v11m-5-5l5 5 5-5M5 20h14" />,
   upload: <path d="M7 18h-.5a4 4 0 01-.6-7.95 6 6 0 0111.7-1.2A4.5 4.5 0 0117.5 18H17M12 20v-8m-3 3l3-3 3 3" />,
+  palette: (
+    <>
+      <path d="M12 3.5a8.5 8.5 0 000 17c1.3 0 2-.9 2-1.9 0-1.5-1.1-1.7-1.1-2.8 0-.9.7-1.5 1.7-1.5h2a3.9 3.9 0 003.9-3.9c0-3.9-3.8-6.9-8.5-6.9z" />
+      <path d="M7.6 12.2h.01M9.6 8h.01M14.4 8h.01" strokeWidth={2.6} />
+    </>
+  ),
   sun: (
     <>
       <circle cx="12" cy="12" r="4" />
