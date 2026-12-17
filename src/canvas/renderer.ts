@@ -1,0 +1,279 @@
+import { INK_COLORS, type Camera, type SceneObject } from '../db/types';
+import { boundsIntersect, screenToWorld } from './geometry';
+import { getImage } from './images';
+import { pageRect } from './pages';
+import { fontFor, TEXT_LINE_HEIGHT } from './text';
+
+export interface RenderOptions {
+  width: number;
+  height: number;
+  dpr: number;
+  selected: SceneObject[];
+  draft?: SceneObject | null;
+  editingId?: string | null;
+  onImageLoad?: () => void;
+  showGrid?: boolean;
+  dark?: boolean;
+  /** Drag-to-select rectangle, in world units. */
+  marquee?: { x: number; y: number; w: number; h: number };
+  /** Set for A4 notebooks: draw this many pages and clip content to them. */
+  pages?: number;
+}
+
+const pathCache = new WeakMap<SceneObject, { count: number; path: Path2D }>();
+
+const LIGHT = { paper: '#fdfcf8', desk: '#e4dfd3', edge: '#cfc9bc', grid: '#bdb6a6', select: '#3b7dd8', handle: '#ffffff' };
+const DARK = { paper: '#1e1e1e', desk: '#141414', edge: '#4a4a4a', grid: '#4d4d4d', select: '#8ea2c2', handle: '#262626' };
+let palette = LIGHT;
+
+/** The default black ink reads as light grey on a dark page. Stored colours never change. */
+export function inkFor(color: string, dark: boolean): string {
+  return dark && color === INK_COLORS[0] ? '#dadada' : color;
+}
+
+function strokePath(stroke: Extract<SceneObject, { type: 'stroke' }>): Path2D {
+  // Strokes are mutated in place while drawing (points appended), so the cached
+  // path is only valid for the point count it was built from.
+  const cached = pathCache.get(stroke);
+  if (cached && cached.count === stroke.points.length) return cached.path;
+  const pts = stroke.points;
+  const path = new Path2D();
+  if (pts.length === 1) {
+    path.moveTo(pts[0].x, pts[0].y);
+    path.lineTo(pts[0].x + 0.01, pts[0].y + 0.01);
+  } else {
+    path.moveTo(pts[0].x, pts[0].y);
+    if (pts.length === 2) {
+      path.lineTo(pts[1].x, pts[1].y);
+    } else {
+      for (let i = 1; i < pts.length - 1; i++) {
+        const midX = (pts[i].x + pts[i + 1].x) / 2;
+        const midY = (pts[i].y + pts[i + 1].y) / 2;
+        path.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+      }
+      const last = pts[pts.length - 1];
+      path.lineTo(last.x, last.y);
+    }
+  }
+  pathCache.set(stroke, { count: pts.length, path });
+  return path;
+}
+
+function drawStroke(ctx: CanvasRenderingContext2D, stroke: Extract<SceneObject, { type: 'stroke' }>) {
+  ctx.strokeStyle = inkFor(stroke.color, palette === DARK);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const hasPressure = stroke.points.some((p) => p.p !== undefined);
+  if (!hasPressure) {
+    ctx.lineWidth = stroke.width;
+    ctx.stroke(strokePath(stroke));
+    return;
+  }
+  ctx.beginPath();
+  for (let i = 1; i < stroke.points.length; i++) {
+    const a = stroke.points[i - 1];
+    const b = stroke.points[i];
+    ctx.lineWidth = Math.max(0.5, stroke.width * (0.45 + (b.p ?? 0.5) * 0.9));
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+}
+
+function drawShape(ctx: CanvasRenderingContext2D, shape: Extract<SceneObject, { type: 'shape' }>) {
+  ctx.lineWidth = shape.strokeWidth;
+  ctx.strokeStyle = inkFor(shape.stroke, palette === DARK);
+  if (shape.shape === 'rect') {
+    if (shape.fill !== 'none') {
+      ctx.fillStyle = shape.fill;
+      ctx.fillRect(shape.x, shape.y, shape.w, shape.h);
+    }
+    ctx.strokeRect(shape.x, shape.y, shape.w, shape.h);
+    return;
+  }
+  if (shape.shape === 'ellipse') {
+    ctx.beginPath();
+    ctx.ellipse(
+      shape.x + shape.w / 2,
+      shape.y + shape.h / 2,
+      Math.abs(shape.w / 2),
+      Math.abs(shape.h / 2),
+      0,
+      0,
+      Math.PI * 2,
+    );
+    if (shape.fill !== 'none') {
+      ctx.fillStyle = shape.fill;
+      ctx.fill();
+    }
+    ctx.stroke();
+    return;
+  }
+  const x2 = shape.x + shape.w;
+  const y2 = shape.y + shape.h;
+  ctx.beginPath();
+  ctx.moveTo(shape.x, shape.y);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  const angle = Math.atan2(y2 - shape.y, x2 - shape.x);
+  const head = Math.max(10, shape.strokeWidth * 3.5);
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 7), y2 - head * Math.sin(angle - Math.PI / 7));
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 7), y2 - head * Math.sin(angle + Math.PI / 7));
+  ctx.stroke();
+}
+
+function drawText(ctx: CanvasRenderingContext2D, text: Extract<SceneObject, { type: 'text' }>) {
+  ctx.fillStyle = inkFor(text.color, palette === DARK);
+  ctx.font = fontFor(text.fontSize, text.fontFamily);
+  ctx.textBaseline = 'top';
+  const lines = text.text.split('\n');
+  lines.forEach((line, i) => {
+    ctx.fillText(line, text.x, text.y + i * text.fontSize * TEXT_LINE_HEIGHT);
+  });
+}
+
+function drawImageObject(
+  ctx: CanvasRenderingContext2D,
+  image: Extract<SceneObject, { type: 'image' }>,
+  onImageLoad?: () => void,
+) {
+  const img = getImage(image.assetId, onImageLoad);
+  if (img) {
+    ctx.drawImage(img, image.x, image.y, image.w, image.h);
+    return;
+  }
+  ctx.fillStyle = '#ece8df';
+  ctx.fillRect(image.x, image.y, image.w, image.h);
+  ctx.strokeStyle = '#cfc9bc';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(image.x, image.y, image.w, image.h);
+  ctx.fillStyle = '#8f887b';
+  ctx.font = '13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Loading image…', image.x + image.w / 2, image.y + image.h / 2);
+  ctx.textAlign = 'start';
+}
+
+function drawObject(ctx: CanvasRenderingContext2D, obj: SceneObject, onImageLoad?: () => void) {
+  switch (obj.type) {
+    case 'stroke':
+      drawStroke(ctx, obj);
+      break;
+    case 'shape':
+      drawShape(ctx, obj);
+      break;
+    case 'text':
+      drawText(ctx, obj);
+      break;
+    case 'image':
+      drawImageObject(ctx, obj, onImageLoad);
+      break;
+  }
+}
+
+function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, width: number, height: number) {
+  let step = 26;
+  while (step * camera.zoom < 18) step *= 2;
+  while (step * camera.zoom > 64) step /= 2;
+  const topLeft = screenToWorld({ x: 0, y: 0 }, camera);
+  const bottomRight = screenToWorld({ x: width, y: height }, camera);
+  const startX = Math.floor(topLeft.x / step) * step;
+  const startY = Math.floor(topLeft.y / step) * step;
+  const size = Math.max(1, Math.round(camera.zoom * 0.85));
+  ctx.fillStyle = palette.grid;
+  for (let x = startX; x <= bottomRight.x; x += step) {
+    const sx = Math.round(x * camera.zoom + camera.x);
+    for (let y = startY; y <= bottomRight.y; y += step) {
+      ctx.fillRect(sx, Math.round(y * camera.zoom + camera.y), size, size);
+    }
+  }
+}
+
+export function drawSelection(ctx: CanvasRenderingContext2D, object: SceneObject, camera: Camera) {
+  const b = object.bbox;
+  const x = b.x * camera.zoom + camera.x;
+  const y = b.y * camera.zoom + camera.y;
+  const w = b.w * camera.zoom;
+  const h = b.h * camera.zoom;
+  ctx.save();
+  ctx.strokeStyle = palette.select;
+  ctx.lineWidth = 1.25;
+  ctx.setLineDash([5, 4]);
+  ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.setLineDash([]);
+  if (object.type === 'shape' || object.type === 'image') {
+    ctx.fillStyle = palette.handle;
+    for (const [hx, hy] of [
+      [x, y],
+      [x + w, y],
+      [x, y + h],
+      [x + w, y + h],
+    ]) {
+      ctx.beginPath();
+      ctx.rect(hx - 4.5, hy - 4.5, 9, 9);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function renderScene(
+  ctx: CanvasRenderingContext2D,
+  objects: SceneObject[],
+  camera: Camera,
+  opts: RenderOptions,
+) {
+  const { width, height, dpr } = opts;
+  palette = opts.dark ? DARK : LIGHT;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = opts.pages ? palette.desk : palette.paper;
+  ctx.fillRect(0, 0, width, height);
+  if (!opts.pages && opts.showGrid !== false) drawGrid(ctx, camera, width, height);
+
+  const view = {
+    x: -camera.x / camera.zoom,
+    y: -camera.y / camera.zoom,
+    w: width / camera.zoom,
+    h: height / camera.zoom,
+  };
+
+  ctx.save();
+  ctx.translate(camera.x, camera.y);
+  ctx.scale(camera.zoom, camera.zoom);
+  if (opts.pages) {
+    const sheets = new Path2D();
+    for (let i = 0; i < opts.pages; i++) {
+      const page = pageRect(i);
+      sheets.rect(page.x, page.y, page.w, page.h);
+    }
+    ctx.fillStyle = palette.paper;
+    ctx.fill(sheets);
+    ctx.strokeStyle = palette.edge;
+    ctx.lineWidth = 1 / camera.zoom;
+    ctx.stroke(sheets);
+    ctx.clip(sheets);
+  }
+  for (const obj of objects) {
+    if (obj.id === opts.editingId) continue;
+    if (!boundsIntersect(obj.bbox, view)) continue;
+    drawObject(ctx, obj, opts.onImageLoad);
+  }
+  if (opts.draft) drawObject(ctx, opts.draft, opts.onImageLoad);
+  ctx.restore();
+
+  for (const obj of opts.selected) drawSelection(ctx, obj, camera);
+  if (opts.marquee) {
+    const m = opts.marquee;
+    ctx.save();
+    ctx.strokeStyle = palette.select;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(m.x * camera.zoom + camera.x, m.y * camera.zoom + camera.y, m.w * camera.zoom, m.h * camera.zoom);
+    ctx.restore();
+  }
+}

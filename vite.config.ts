@@ -1,9 +1,10 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
 
 export default defineConfig({
-  base: './',
-  build: {
-    target: 'es2022',
-    sourcemap: false
-  }
+  plugins: [react()],
+  test: {
+    environment: 'node',
+    include: ['src/test/**/*.test.ts'],
+  },
 });

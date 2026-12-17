@@ -1,0 +1,49 @@
+import type { Bounds, Camera, SceneObject, Vec } from '../db/types';
+import { clamp, shiftObject } from './geometry';
+
+/** A4 at 96 dpi, so 100% zoom is roughly real size. Pages are stacked downwards. */
+export const PAGE_W = 794;
+export const PAGE_H = 1123;
+export const PAGE_GAP = 40;
+
+export function pageRect(index: number): Bounds {
+  return { x: 0, y: index * (PAGE_H + PAGE_GAP), w: PAGE_W, h: PAGE_H };
+}
+
+/** The page under a world point, or -1 on the desk around the pages. */
+export function pageIndexAt(p: Vec, count: number): number {
+  const i = Math.floor(p.y / (PAGE_H + PAGE_GAP));
+  if (i < 0 || i >= count || p.x < 0 || p.x > PAGE_W || p.y - pageRect(i).y > PAGE_H) return -1;
+  return i;
+}
+
+export function clampToPage(p: Vec, index: number): Vec {
+  const page = pageRect(index);
+  return { x: clamp(p.x, page.x, page.x + page.w), y: clamp(p.y, page.y, page.y + page.h) };
+}
+
+/** How far to move a box so it sits on the page nearest its centre. */
+export function offsetOntoPage(b: Bounds, count: number): Vec {
+  const index = clamp(Math.floor((b.y + b.h / 2 + PAGE_GAP / 2) / (PAGE_H + PAGE_GAP)), 0, count - 1);
+  const page = pageRect(index);
+  const axis = (start: number, size: number, min: number, room: number) =>
+    clamp(start, min, min + Math.max(0, room - size)) - start;
+  return { x: axis(b.x, b.w, page.x, page.w), y: axis(b.y, b.h, page.y, page.h) };
+}
+
+/** Camera that fits the page width, with the given page's top near the top of the screen. */
+export function pageCamera(index: number, viewportWidth: number, zoom?: number): Camera {
+  const z = zoom ?? clamp((viewportWidth - 48) / PAGE_W, 0.05, 1);
+  return { zoom: z, x: (viewportWidth - PAGE_W * z) / 2, y: 76 - pageRect(index).y * z };
+}
+
+/** The page a box belongs to, going by its centre. */
+export function pageOf(b: Bounds): number {
+  return Math.max(0, Math.floor((b.y + b.h / 2 + PAGE_GAP / 2) / (PAGE_H + PAGE_GAP)));
+}
+
+export function removePage(objects: SceneObject[], index: number): SceneObject[] {
+  return objects
+    .filter((o) => pageOf(o.bbox) !== index)
+    .map((o) => (pageOf(o.bbox) > index ? shiftObject(o, 0, -(PAGE_H + PAGE_GAP)) : o));
+}

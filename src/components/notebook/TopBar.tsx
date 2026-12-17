@@ -1,0 +1,82 @@
+import { useEffect, useRef, useState } from 'react';
+import { exportPdf } from '../../canvas/exportPdf';
+import { HelpDialog } from '../HelpDialog';
+import { useEditor } from '../../state/editor';
+import { Icon } from '../Icon';
+import { ThemeToggle } from '../ThemeToggle';
+
+export function TopBar({ onBack }: { onBack: () => void }) {
+  const title = useEditor((s) => s.title);
+  const setTitle = useEditor((s) => s.setTitle);
+  const color = useEditor((s) => s.notebookColor);
+  const status = useEditor((s) => s.status);
+  const isA4 = useEditor((s) => s.layout === 'a4');
+  const before = useRef(title);
+  const [help, setHelp] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const show = () => setHelp(true);
+    window.addEventListener('show-help', show);
+    return () => window.removeEventListener('show-help', show);
+  }, []);
+
+  async function savePdf() {
+    const st = useEditor.getState();
+    setBusy(true);
+    try {
+      await exportPdf(st.title, st.objects, st.pageCount);
+    } catch (err) {
+      console.error(err);
+      st.setNotice('Could not create the PDF. Try again.');
+    }
+    setBusy(false);
+  }
+
+  const statusText = {
+    idle: 'Saved on this device',
+    saving: 'Saving…',
+    saved: 'Saved locally',
+    error: 'Not saved',
+    full: 'Not saved: storage is full',
+    conflict: 'Not saved: changed in another tab',
+  }[status];
+
+  return (
+    <header className="notebook-topbar">
+      <button className="back-btn" onClick={onBack} aria-label="Back to notebooks" title="Back to notebooks">
+        <Icon name="back" size={18} />
+        <span>Notebooks</span>
+      </button>
+      <span className="notebook-sep" />
+      <span className="notebook-dot" style={{ background: color }} aria-hidden="true" />
+      <input
+        className="notebook-title"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onFocus={() => (before.current = title)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setTitle(before.current);
+          if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
+        }}
+        maxLength={80}
+        aria-label="Notebook title"
+        spellCheck={false}
+      />
+      <div className={`save-status ${status}`} role="status">
+        <span className="status-dot" />
+        {statusText}
+      </div>
+      {isA4 && (
+        <button className="btn ghost small" onClick={() => void savePdf()} disabled={busy} title="Download all pages as a PDF">
+          {busy ? 'Exporting…' : 'PDF'}
+        </button>
+      )}
+      <button className="icon-btn" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Shortcuts (?)">
+        ?
+      </button>
+      <ThemeToggle />
+      {help && <HelpDialog onClose={() => setHelp(false)} />}
+    </header>
+  );
+}

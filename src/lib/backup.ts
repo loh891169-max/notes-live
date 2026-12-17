@@ -1,0 +1,107 @@
+import { getAsset, getNotebook, loadScene, putAsset, saveNotebook } from '../db/db';
+import type { AssetRecord, NotebookRecord, SceneData, SceneObject } from '../db/types';
+import { download, fileName } from './download';
+import { newId } from './id';
+
+export interface Backup {
+  format: 'notes-live';
+  version: 1;
+  notebook: NotebookRecord;
+  scene?: SceneData;
+  assets: Array<{ id: string; mime: string; w: number; h: number; data: string }>;
+}
+
+const TYPES = ['stroke', 'text', 'shape', 'image'];
+
+const ID = /^[A-Za-z0-9-]{8,64}$/;
+
+/** Checks a file that came from outside and strips anything unsafe in it. */
+export function validateBackup(input: unknown): Backup {
+  const data = input as Backup;
+  const objects = data?.scene?.objects ?? [];
+  if (
+    data?.format !== 'notes-live' ||
+    data.version !== 1 ||
+    typeof data.notebook?.title !== 'string' ||
+    !ID.test(data.notebook.id) ||
+    !Array.isArray(data.assets) ||
+    !Array.isArray(objects) ||
+    !objects.every((o) => TYPES.includes(o?.type) && typeof o.bbox?.x === 'number')
+  ) {
+    throw new Error('Not a Notes Live backup file');
+  }
+  // Previews come from the file, so only accept inline images.
+  const preview = (src?: string) => (src?.startsWith('data:image/') ? src : undefined);
+  return {
+    ...data,
+    notebook: {
+      ...data.notebook,
+      // The colour goes into CSS, so it must be a plain hex value.
+      color: /^#[0-9a-f]{6}$/i.test(data.notebook.color) ? data.notebook.color : '#c96f5c',
+      thumbnail: preview(data.notebook.thumbnail),
+      thumbnailDark: preview(data.notebook.thumbnailDark),
+    },
+  };
+}
+
+/** Gives an imported notebook and its images fresh ids, so importing never overwrites anything. */
+export function remapBackup(input: unknown, makeId: () => string = newId): Backup {
+  const data = validateBackup(input);
+  const id = makeId();
+  const assetIds = new Map(data.assets.map((a) => [a.id, makeId()]));
+  return {
+    ...data,
+    notebook: { ...data.notebook, id, updatedAt: Date.now() },
+    scene: data.scene && {
+      ...data.scene,
+      notebookId: id,
+      objects: data.scene.objects.map(
+        (o): SceneObject => (o.type === 'image' ? { ...o, assetId: assetIds.get(o.assetId) ?? '' } : o),
+      ),
+    },
+    assets: data.assets.map((a) => ({ ...a, id: assetIds.get(a.id)! })),
+  };
+}
+
+export function toAsset(a: Backup['assets'][number], notebookId: string): AssetRecord {
+  const bytes = Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0));
+  return { id: a.id, notebookId, blob: new Blob([bytes], { type: a.mime }), mime: a.mime, w: a.w, h: a.h };
+}
+
+export function emptyScene(notebook: NotebookRecord): SceneData {
+  return { notebookId: notebook.id, objects: [], camera: { x: 0, y: 0, zoom: 1 }, updatedAt: notebook.updatedAt };
+}
+
+const toDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+export async function buildBackup(id: string): Promise<Backup> {
+  const [notebook, scene] = await Promise.all([getNotebook(id), loadScene(id)]);
+  if (!notebook) throw new Error('Notebook not found');
+  const ids = new Set((scene?.objects ?? []).flatMap((o) => (o.type === 'image' ? [o.assetId] : [])));
+  const assets: Backup['assets'] = [];
+  for (const assetId of ids) {
+    const asset = await getAsset(assetId);
+    if (!asset) continue;
+    const url = await toDataUrl(asset.blob);
+    assets.push({ id: assetId, mime: asset.mime, w: asset.w, h: asset.h, data: url.slice(url.indexOf(',') + 1) });
+  }
+  return { format: 'notes-live', version: 1, notebook, scene, assets };
+}
+
+export async function exportNotebook(id: string): Promise<void> {
+  const backup = await buildBackup(id);
+  download(fileName(backup.notebook.title, 'notes.json'), JSON.stringify(backup), 'application/json');
+}
+
+export async function importNotebook(file: File): Promise<NotebookRecord> {
+  const { notebook, scene, assets } = remapBackup(JSON.parse(await file.text()));
+  for (const a of assets) await putAsset(toAsset(a, notebook.id));
+  await saveNotebook(scene ?? emptyScene(notebook), notebook, 0);
+  return notebook;
+}

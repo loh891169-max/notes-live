@@ -1,0 +1,140 @@
+export interface Vec {
+  x: number;
+  y: number;
+}
+
+export interface Bounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface StrokePoint extends Vec {
+  /** Stylus pressure, 0..1. Undefined for mouse/touch input. */
+  p?: number;
+}
+
+export interface StrokeObject {
+  id: string;
+  type: 'stroke';
+  points: StrokePoint[];
+  color: string;
+  width: number;
+  bbox: Bounds;
+}
+
+export interface TextObject {
+  id: string;
+  type: 'text';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  fontSize: number;
+  color: string;
+  fontFamily: string;
+  bbox: Bounds;
+}
+
+export type ShapeKind = 'rect' | 'ellipse' | 'arrow';
+
+export interface ShapeObject {
+  id: string;
+  type: 'shape';
+  shape: ShapeKind;
+  /** For rect/ellipse: top-left. For arrow: start point. */
+  x: number;
+  y: number;
+  /** For arrows w/h keep their sign (direction); bbox is normalized. */
+  w: number;
+  h: number;
+  stroke: string;
+  fill: string;
+  strokeWidth: number;
+  bbox: Bounds;
+}
+
+export interface ImageObject {
+  id: string;
+  type: 'image';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  assetId: string;
+  bbox: Bounds;
+}
+
+export type SceneObject = StrokeObject | TextObject | ShapeObject | ImageObject;
+
+export interface Camera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface SceneData {
+  notebookId: string;
+  objects: SceneObject[];
+  camera: Camera;
+  updatedAt: number;
+  pageCount?: number;
+  /** Bumped on every write, so a stale tab cannot overwrite newer work. */
+  rev?: number;
+}
+
+/** Fixed when the notebook is created. */
+export type Layout = 'infinite' | 'a4';
+
+export interface NotebookRecord {
+  id: string;
+  title: string;
+  color: string;
+  createdAt: number;
+  updatedAt: number;
+  thumbnail?: string;
+  thumbnailDark?: string;
+  objectCount: number;
+  /** Missing on notebooks made before A4 pages existed: infinite. */
+  layout?: Layout;
+}
+
+export interface AssetRecord {
+  id: string;
+  notebookId: string;
+  blob: Blob;
+  mime: string;
+  w: number;
+  h: number;
+}
+
+export type Tool =
+  | 'select'
+  | 'hand'
+  | 'pen'
+  | 'text'
+  | 'shape'
+  | 'eraser-object'
+  | 'eraser-pixel';
+
+export const NOTEBOOK_COLORS = [
+  '#c96f5c',
+  '#d9a441',
+  '#7f9c74',
+  '#5f8fa6',
+  '#8f7bb3',
+  '#c47c9b',
+  '#6f7f8f',
+  '#a8855f',
+] as const;
+
+export const INK_COLORS = [
+  '#1f1f1d',
+  '#d64545',
+  '#2f6fbf',
+  '#2f8f5b',
+  '#b87a0a',
+  '#8a4fc4',
+] as const;

@@ -1,0 +1,253 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getNotebook, loadScene, saveNotebook } from '../../db/db';
+import type { NotebookRecord } from '../../db/types';
+import { navigateToLibrary } from '../../lib/router';
+import { useEditor } from '../../state/editor';
+import { renderThumbnail } from '../../canvas/thumbnail';
+import { resetImageCache } from '../../canvas/images';
+import { CanvasStage } from './CanvasStage';
+import { Toolbar } from './Toolbar';
+import { ToolOptions } from './ToolOptions';
+import { ZoomControls } from './ZoomControls';
+import { TopBar } from './TopBar';
+import { Icon } from '../Icon';
+
+type Phase = 'loading' | 'ready' | 'missing';
+
+export function NotebookScreen({ notebookId }: { notebookId: string }) {
+  const [phase, setPhase] = useState<Phase>('loading');
+  const notebookRef = useRef<NotebookRecord | null>(null);
+  const readyRef = useRef(false);
+
+  const revRef = useRef(0);
+  const savedObjects = useRef<unknown>(null);
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const again = useRef<{ thumbnail?: boolean } | null>(null);
+
+  const write = useCallback(async (opts?: { thumbnail?: boolean }) => {
+    const st = useEditor.getState();
+    if (!st.notebookId) return true;
+    // Once another tab has won, this one must not write again.
+    if (st.status === 'conflict') return false;
+    st.setStatus('saving');
+    const now = Date.now();
+    let thumbnail = notebookRef.current?.thumbnail;
+    let thumbnailDark = notebookRef.current?.thumbnailDark;
+    if (opts?.thumbnail) {
+      try {
+        // Nothing drawn: leave the plain cover showing.
+        const empty = st.objects.length === 0;
+        thumbnail = empty ? undefined : renderThumbnail(st.objects, st.layout);
+        thumbnailDark = empty ? undefined : renderThumbnail(st.objects, st.layout, true);
+      } catch (err) {
+        console.error('Thumbnail failed', err);
+      }
+    }
+    const record: NotebookRecord = {
+      id: st.notebookId,
+      title: st.title.trim() || 'Untitled notebook',
+      color: st.notebookColor,
+      createdAt: notebookRef.current?.createdAt ?? now,
+      updatedAt: now,
+      thumbnail,
+      thumbnailDark,
+      objectCount: st.objects.length,
+      layout: st.layout,
+    };
+    savedObjects.current = st.objects;
+    try {
+      revRef.current = await saveNotebook(
+        { notebookId: st.notebookId, objects: st.objects, camera: st.camera, updatedAt: now, pageCount: st.pageCount },
+        record,
+        revRef.current,
+      );
+      notebookRef.current = record;
+      st.markSaved();
+      return true;
+    } catch (err) {
+      console.error('Could not save notebook', err);
+      const name = (err as Error).name;
+      st.setStatus(name === 'ConflictError' ? 'conflict' : name === 'QuotaExceededError' ? 'full' : 'error');
+      return false;
+    }
+  }, []);
+
+  // One write at a time; changes made during a write are saved straight after it.
+  const persist = useCallback(
+    (opts?: { thumbnail?: boolean }): Promise<boolean> => {
+      if (inFlight.current) {
+        again.current = { thumbnail: opts?.thumbnail || again.current?.thumbnail };
+        return inFlight.current;
+      }
+      const run = (async () => {
+        let ok = await write(opts);
+        while (again.current) {
+          const next = again.current;
+          again.current = null;
+          ok = await write(next);
+        }
+        inFlight.current = null;
+        return ok;
+      })();
+      inFlight.current = run;
+      return run;
+    },
+    [write],
+  );
+
+  const persistRef = useRef(persist);
+  useEffect(() => {
+    persistRef.current = persist;
+  }, [persist]);
+
+  useEffect(() => {
+    let alive = true;
+    readyRef.current = false;
+    setPhase('loading');
+    resetImageCache();
+    (async () => {
+      try {
+        const [notebook, scene] = await Promise.all([getNotebook(notebookId), loadScene(notebookId)]);
+        if (!alive) return;
+        if (!notebook) {
+          setPhase('missing');
+          return;
+        }
+        notebookRef.current = notebook;
+        revRef.current = scene?.rev ?? 0;
+        useEditor.getState().openNotebook(notebook, scene);
+        savedObjects.current = useEditor.getState().objects;
+        readyRef.current = true;
+        setPhase('ready');
+      } catch (err) {
+        console.error(err);
+        if (alive) setPhase('missing');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [notebookId]);
+
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    let timer: number | undefined;
+    const unsubscribe = useEditor.subscribe((state, previous) => {
+      if (!readyRef.current) return;
+      const released = previous.interacting && !state.interacting && state.objects !== savedObjects.current;
+      const content =
+        released ||
+        (!state.interacting && state.objects !== previous.objects) ||
+        state.title !== previous.title ||
+        state.pageCount !== previous.pageCount;
+      if (!content && (state.interacting || state.camera === previous.camera)) return;
+      window.clearTimeout(timer);
+      // Work is saved at once; only panning and zooming wait.
+      if (content) void persistRef.current();
+      else timer = window.setTimeout(() => void persistRef.current(), 600);
+    });
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const { status } = useEditor.getState();
+      if (status === 'saving' || status === 'error' || status === 'full') e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') void persistRef.current({ thumbnail: true });
+    };
+    const onPageHide = () => void persistRef.current({ thumbnail: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      unsubscribe();
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [phase]);
+
+  useEffect(() => {
+    return () => {
+      if (readyRef.current) void persistRef.current({ thumbnail: true });
+      readyRef.current = false;
+      resetImageCache();
+    };
+  }, []);
+
+  async function goBack() {
+    const saved = await persistRef.current({ thumbnail: true });
+    if (!saved && !window.confirm('This notebook could not be saved. Leave and lose the unsaved changes?')) return;
+    readyRef.current = false;
+    resetImageCache();
+    useEditor.getState().closeNotebook();
+    navigateToLibrary();
+  }
+
+  if (phase === 'loading') {
+    return (
+      <div className="notebook-loading">
+        <div className="spinner" />
+        <span>Opening notebook…</span>
+      </div>
+    );
+  }
+
+  if (phase === 'missing') {
+    return (
+      <div className="notebook-missing">
+        <Icon name="text" size={30} />
+        <h1>Notebook not found</h1>
+        <p>It may have been deleted from this browser.</p>
+        <button className="btn primary" onClick={navigateToLibrary}>
+          Back to notebooks
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="notebook-screen">
+      <TopBar onBack={() => void goBack()} />
+      <div className="canvas-area">
+        <CanvasStage />
+        <ToolOptions />
+        <Toolbar />
+        <ZoomControls />
+        <Notice />
+      </div>
+    </div>
+  );
+}
+
+function Notice() {
+  const notice = useEditor((s) => s.notice);
+  const conflict = useEditor((s) => s.status === 'conflict');
+  const full = useEditor((s) => s.status === 'full');
+  const failed = useEditor((s) => s.status === 'error');
+  const setNotice = useEditor((s) => s.setNotice);
+  const text = conflict
+    ? 'This notebook changed in another tab. Reload to get the newer version; changes made here are not saved.'
+    : full
+      ? 'Storage is full, so your latest changes are not saved. Free up space, then make any edit to retry.'
+      : failed
+        ? 'Your latest changes could not be saved. Make any edit to retry.'
+        : notice;
+  if (!text) return null;
+  return (
+    <div className="notice" role="alert">
+      <span>{text}</span>
+      {conflict ? (
+        <button className="btn ghost" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+      ) : (
+        !full &&
+        !failed && (
+          <button className="btn ghost" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
+        )
+      )}
+    </div>
+  );
+}

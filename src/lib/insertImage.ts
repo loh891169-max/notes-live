@@ -1,0 +1,76 @@
+import { offsetOntoPage } from '../canvas/pages';
+import { putAsset } from '../db/db';
+import type { ImageObject, Vec } from '../db/types';
+import { newId } from '../lib/id';
+import { useEditor } from '../state/editor';
+
+const MAX_DIMENSION = 560;
+
+function loadDimensions(blob: Blob): Promise<{ w: number; h: number }> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      resolve({ w: img.naturalWidth, h: img.naturalHeight });
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not read image'));
+    };
+    img.src = url;
+  });
+}
+
+export async function insertImage(file: File, center: Vec): Promise<void> {
+  const st = useEditor.getState();
+  if (!st.notebookId) return;
+  const unreadable = () => st.setNotice(`Could not add "${file.name}". Try a PNG, JPEG, GIF or WebP image.`);
+  if (!file.type.startsWith('image/')) return unreadable();
+  let natural: { w: number; h: number };
+  try {
+    natural = await loadDimensions(file);
+  } catch {
+    return unreadable();
+  }
+  // MAX_DIMENSION is smaller than an A4 page, so an image always fits on one.
+  const scale = Math.min(1, MAX_DIMENSION / Math.max(natural.w, natural.h));
+  const w = Math.max(24, natural.w * scale);
+  const h = Math.max(24, natural.h * scale);
+  let x = center.x - w / 2;
+  let y = center.y - h / 2;
+  if (st.layout === 'a4') {
+    const offset = offsetOntoPage({ x, y, w, h }, st.pageCount);
+    x += offset.x;
+    y += offset.y;
+  }
+  const assetId = newId();
+  try {
+    await putAsset({
+      id: assetId,
+      notebookId: st.notebookId,
+      blob: file,
+      mime: file.type,
+      w: natural.w,
+      h: natural.h,
+    });
+  } catch (err) {
+    console.error('Could not store image', err);
+    st.setStatus((err as Error).name === 'QuotaExceededError' ? 'full' : 'error');
+    return;
+  }
+  const object: ImageObject = {
+    id: newId(),
+    type: 'image',
+    x,
+    y,
+    w,
+    h,
+    assetId,
+    bbox: { x, y, w, h },
+  };
+  const editor = useEditor.getState();
+  editor.addObject(object);
+  editor.setTool('select');
+  editor.setSelection([object.id]);
+}
