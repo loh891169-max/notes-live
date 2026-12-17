@@ -117,8 +117,8 @@ export function hitObject(obj: SceneObject, pt: Vec, tolerance: number): boolean
   return true;
 }
 
-/** Ramer–Douglas–Peucker, pressure preserved. */
-export function simplifyPoints<T extends Vec>(points: T[], tolerance: number): T[] {
+/** Ramer–Douglas–Peucker. A change in pressure counts like a bend, scaled by `pressureScale`. */
+export function simplifyPoints<T extends Vec & { p?: number }>(points: T[], tolerance: number, pressureScale = 0): T[] {
   if (points.length <= 2 || tolerance <= 0) return points.slice();
   const sqTolerance = tolerance * tolerance;
   const keep = new Uint8Array(points.length);
@@ -130,7 +130,11 @@ export function simplifyPoints<T extends Vec>(points: T[], tolerance: number): T
     let maxDistance = 0;
     let index = -1;
     for (let i = first + 1; i < last; i++) {
-      const d = distToSegmentSq(points[i], points[first], points[last]);
+      const from = points[first].p ?? 0;
+      const expected = from + ((points[last].p ?? 0) - from) * ((i - first) / (last - first));
+      const d =
+        distToSegmentSq(points[i], points[first], points[last]) +
+        ((points[i].p ?? 0) - expected) ** 2 * pressureScale ** 2;
       if (d > maxDistance) {
         maxDistance = d;
         index = i;

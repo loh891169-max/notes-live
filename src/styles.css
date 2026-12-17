@@ -685,6 +685,10 @@ textarea:focus-visible {
   inset: 0;
   overflow: hidden;
   touch-action: none;
+  /* A resting palm or a held pencil must not select or open a menu. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .scene-canvas {
@@ -801,6 +805,11 @@ textarea:focus-visible {
 .tool-btn.active {
   background: var(--accent);
   color: #fbfaf6;
+}
+
+.tool-btn.on {
+  background: rgba(30, 29, 26, 0.09);
+  color: var(--ink);
 }
 
 .tool-btn:disabled {
@@ -1286,6 +1295,7 @@ textarea:focus-visible {
 
 [data-theme='dark'] :is(.btn.ghost, .icon-btn, .back-btn, .tool-btn:not(.active):not(:disabled), .zoom-btn, .zoom-value, .mini-btn):hover,
 [data-theme='dark'] .mini-btn.active,
+[data-theme='dark'] .tool-btn.on,
 [data-theme='dark'] .notebook-title:hover {
   background: #333;
   color: var(--ink);

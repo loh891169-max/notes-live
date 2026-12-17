@@ -19,6 +19,8 @@ export function Toolbar() {
   const canUndo = useEditor((s) => s.past.length > 0);
   const canRedo = useEditor((s) => s.future.length > 0);
   const setTool = useEditor((s) => s.setTool);
+  const touchDraw = useEditor((s) => s.touchDraw !== false);
+  const setTouchDraw = useEditor((s) => s.setTouchDraw);
   const undo = useEditor((s) => s.undo);
   const redo = useEditor((s) => s.redo);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -53,6 +55,17 @@ export function Toolbar() {
 
       <span className="toolbar-sep" />
 
+      {navigator.maxTouchPoints > 0 && (
+        <button
+          className={`tool-btn ${touchDraw ? 'on' : ''}`}
+          onClick={() => setTouchDraw(!touchDraw)}
+          title={touchDraw ? 'Draw with touch: on' : 'Draw with touch: off, fingers move the page'}
+          aria-label="Draw with touch"
+          aria-pressed={touchDraw}
+        >
+          <Icon name={touchDraw ? 'touch' : 'touch-off'} size={18} />
+        </button>
+      )}
       <button
         className="tool-btn"
         onClick={() => fileRef.current?.click()}

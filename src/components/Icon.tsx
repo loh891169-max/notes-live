@@ -4,6 +4,8 @@ export type IconName =
   | 'cursor'
   | 'hand'
   | 'pen'
+  | 'touch'
+  | 'touch-off'
   | 'text'
   | 'shapes'
   | 'image'
@@ -24,6 +26,8 @@ export type IconName =
   | 'sun'
   | 'moon';
 
+const finger = 'M10 14.5V9a1.6 1.6 0 013.2 0v4l3.6.8a2 2 0 011.5 2.3l-.6 2.9a2 2 0 01-2 1.5h-3.3a2 2 0 01-1.6-.8L7.6 16a1.4 1.4 0 012.1-1.8M6.8 10.5a5 5 0 119.6 0';
+
 const paths: Record<IconName, React.ReactNode> = {
   cursor: <path d="M5 3l14 8-6.2 1.6L10.5 19z" />,
   hand: (
@@ -35,6 +39,8 @@ const paths: Record<IconName, React.ReactNode> = {
       <path d="M13.5 6.5l3 3" />
     </>
   ),
+  touch: <path d={finger} />,
+  'touch-off': <path d={`${finger}M4 4l16 16`} />,
   text: <path d="M5 6.5V5h14v1.5M12 5v14M9 19h6" />,
   shapes: (
     <>

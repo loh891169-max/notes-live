@@ -66,6 +66,13 @@ describe('simplifyPoints', () => {
     ];
     expect(simplifyPoints(points, 0.5)).toHaveLength(3);
   });
+
+  it('keeps a change in pressure on a straight line', () => {
+    const points = line(0, 100, 10).map((pt) => ({ ...pt, p: pt.x === 50 ? 0.9 : 0.2 }));
+    expect(simplifyPoints(points, 0.5, 5).map((pt) => pt.x)).toContain(50);
+    const even = points.map((pt) => ({ ...pt, p: 0.2 }));
+    expect(simplifyPoints(even, 0.5, 5)).toHaveLength(2);
+  });
 });
 
 describe('splitStroke (pixel eraser)', () => {

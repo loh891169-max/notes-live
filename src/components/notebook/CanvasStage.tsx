@@ -39,6 +39,8 @@ import { TextEditor, type EditingText } from './TextEditor';
 const TEXT_FONT = 'Inter, system-ui, sans-serif';
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
+/** A touch this close to the pencil in time is the writing hand, not a finger. */
+const PALM_MS = 500;
 
 type Gesture =
   | { kind: 'pan'; start: Vec; camera: Camera }
@@ -59,7 +61,9 @@ export function CanvasStage() {
   const gesture = useRef<Gesture | null>(null);
   const draft = useRef<SceneObject | null>(null);
   const pointers = useRef(new Map<number, Vec & { type: string }>());
-  const penSeen = useRef(false);
+  const penAt = useRef(-Infinity);
+  /** When the first finger landed, and the view at that moment. */
+  const touchStart = useRef<{ at: number; camera: Camera } | null>(null);
   const pinch = useRef<{ dist: number; center: Vec; camera: Camera } | null>(null);
   const spaceDown = useRef(false);
   const editingRef = useRef<EditingText | null>(null);
@@ -137,6 +141,15 @@ export function CanvasStage() {
     resize();
     return () => observer.disconnect();
   }, [schedule]);
+
+  // iPadOS can take pencil strokes for handwriting-to-text (Scribble) unless the move is cancelled.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onTouchMove = (e: TouchEvent) => e.preventDefault();
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => canvas.removeEventListener('touchmove', onTouchMove);
+  }, []);
 
   // Wheel: zoom with ctrl/cmd (trackpad pinch), pan otherwise.
   useEffect(() => {
@@ -457,11 +470,27 @@ export function CanvasStage() {
     st.setSelection([]);
   };
 
+  /** Drops what a touch had started, putting back anything it moved or erased. */
+  const cancelGesture = () => {
+    const g = gesture.current;
+    if (g && 'pushed' in g && g.pushed) {
+      useEditor.getState().undo();
+      useEditor.setState({ future: [] });
+    }
+    draft.current = null;
+    gesture.current = null;
+    pinch.current = null;
+    if (useEditor.getState().interacting) useEditor.setState({ interacting: false });
+  };
+
   function onPointerDown(e: ReactPointerEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current;
     if (!canvas || e.button === 2) return;
     // Keep focus on the DOM text overlay we are about to open instead of the canvas.
     e.preventDefault();
+    // Palm rejection: ignore touches while the pencil is down or has just been near...
+    const held = Array.from(pointers.current.values());
+    if (e.pointerType === 'touch' && (held.some((p) => p.type === 'pen') || e.timeStamp - penAt.current < PALM_MS)) return;
     // preventDefault also stops the browser moving focus, so do it here: this
     // commits open text and frees the keyboard from the title, slider or a button.
     const focused = document.activeElement as HTMLElement | null;
@@ -471,26 +500,28 @@ export function CanvasStage() {
       // That click only finished the typing.
       if (typing) return;
     }
+    const { camera, touchDraw, setTouchDraw, setCamera } = useEditor.getState();
+    if (e.pointerType === 'pen') {
+      penAt.current = e.timeStamp;
+      if (touchDraw === null) setTouchDraw(false);
+      // ...and drop a palm that landed first, with whatever it started.
+      if (held.some((p) => p.type === 'touch')) {
+        for (const [id, p] of pointers.current) if (p.type === 'touch') pointers.current.delete(id);
+        cancelGesture();
+        const palm = touchStart.current;
+        if (palm && e.timeStamp - palm.at < PALM_MS) setCamera(palm.camera);
+      }
+    } else if (e.pointerType === 'touch' && held.length === 0) {
+      touchStart.current = { at: e.timeStamp, camera };
+    }
     const st = useEditor.getState();
     const screen = screenPoint(e);
-    const others = Array.from(pointers.current.values());
-    // Palm rejection: touches are ignored while the pen is down...
-    if (e.pointerType === 'touch' && others.some((p) => p.type === 'pen')) return;
-    if (e.pointerType === 'pen') {
-      penSeen.current = true;
-      // ...and a palm that landed first is dropped, with whatever it started.
-      for (const [id, p] of pointers.current) if (p.type === 'touch') pointers.current.delete(id);
-      pinch.current = null;
-      draft.current = null;
-      gesture.current = null;
-    }
     pointers.current.set(e.pointerId, { ...screen, type: e.pointerType });
     canvas.setPointerCapture(e.pointerId);
 
     const touches = Array.from(pointers.current.values()).filter((p) => p.type === 'touch');
     if (e.pointerType === 'touch' && touches.length === 2) {
-      draft.current = null;
-      gesture.current = null;
+      cancelGesture();
       const [a, b] = Array.from(pointers.current.values());
       pinch.current = {
         dist: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
@@ -502,8 +533,8 @@ export function CanvasStage() {
     }
     if (pointers.current.size > 1) return;
 
-    // With a stylus around, a single finger moves the page instead of drawing.
-    if (e.button === 1 || st.tool === 'hand' || spaceDown.current || (e.pointerType === 'touch' && penSeen.current)) {
+    // Unless fingers draw, one finger moves the page.
+    if (e.button === 1 || st.tool === 'hand' || spaceDown.current || (e.pointerType === 'touch' && st.touchDraw === false)) {
       gesture.current = { kind: 'pan', start: screen, camera: st.camera };
       return;
     }
@@ -616,10 +647,12 @@ export function CanvasStage() {
   function onPointerMove(e: ReactPointerEvent<HTMLCanvasElement>) {
     const st = useEditor.getState();
     const screen = screenPoint(e);
-    // An ignored touch must not move anything.
-    if (e.pointerType === 'touch' && !pointers.current.has(e.pointerId)) return;
-    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { ...screen, type: e.pointerType });
-    updateEraserCursor(screen);
+    if (e.pointerType === 'pen') penAt.current = e.timeStamp;
+    // An ignored touch or a hovering pencil must not move anything.
+    const down = pointers.current.has(e.pointerId);
+    if (down || e.pointerType !== 'touch') updateEraserCursor(screen);
+    if (!down) return;
+    pointers.current.set(e.pointerId, { ...screen, type: e.pointerType });
 
     if (pinch.current && pointers.current.size >= 2) {
       const [a, b] = Array.from(pointers.current.values());
@@ -653,14 +686,15 @@ export function CanvasStage() {
       }
       case 'draw': {
         const native = e.nativeEvent;
-        const events = native.getCoalescedEvents ? native.getCoalescedEvents() : [native];
+        const batch = native.getCoalescedEvents?.() ?? [];
+        const events = batch.length ? batch : [native];
         const rect = canvasRef.current!.getBoundingClientRect();
         const last = g.stroke.points[g.stroke.points.length - 1];
         for (const ev of events) {
           const p = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
           const w = onStartPage(g.stroke.points[0], screenToWorld(p, st.camera));
-          if (last && Math.hypot(w.x - last.x, w.y - last.y) < 0.4) continue;
-          const pressure = e.pointerType === 'pen' ? ev.pressure || 0.5 : undefined;
+          if (last && Math.hypot(w.x - last.x, w.y - last.y) < 0.4 / Math.max(1, st.camera.zoom)) continue;
+          const pressure = e.pointerType === 'pen' ? ev.pressure : undefined;
           const point = pressure === undefined ? { x: w.x, y: w.y } : { x: w.x, y: w.y, p: pressure };
           g.stroke.points.push(point);
           if (g.stroke.points.length > 12000) break;
@@ -747,6 +781,9 @@ export function CanvasStage() {
 
   function onPointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
     if (!pointers.current.delete(e.pointerId)) return;
+    if (e.pointerType === 'pen') penAt.current = e.timeStamp;
+    // The system took this touch back, usually because it was a palm.
+    if (e.type === 'pointercancel' && e.pointerType === 'touch') cancelGesture();
     if (useEditor.getState().interacting) useEditor.setState({ interacting: false });
     if (pointers.current.size < 2) pinch.current = null;
 
@@ -754,7 +791,7 @@ export function CanvasStage() {
     const g = gesture.current;
     if (g) {
       if (g.kind === 'draw') {
-        const simplified = simplifyPoints(g.stroke.points, 0.55);
+        const simplified = simplifyPoints(g.stroke.points, 0.55 / Math.max(1, st.camera.zoom), g.stroke.width * 2);
         if (simplified.length >= 2) {
           g.stroke.points = simplified;
           g.stroke.bbox = boundsOfPoints(simplified, g.stroke.width / 2 + 1);
@@ -872,5 +909,5 @@ function keepOnPage(objects: SceneObject[], dx: number, dy: number): Vec {
 
 function pressureOf(e: ReactPointerEvent): number | undefined {
   if (e.pointerType !== 'pen') return undefined;
-  return e.pressure || 0.5;
+  return e.pressure;
 }

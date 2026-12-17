@@ -30,6 +30,8 @@ interface EditorStore {
   eraserSize: number;
   shapeKind: ShapeKind;
   textSize: number;
+  /** Whether fingers draw; if not, they move the page. Null until chosen: they draw until a pencil is used. */
+  touchDraw: boolean | null;
   past: Snapshot[];
   future: Snapshot[];
   status: SaveStatus;
@@ -49,6 +51,7 @@ interface EditorStore {
   setEraserSize: (size: number) => void;
   setShapeKind: (kind: ShapeKind) => void;
   setTextSize: (size: number) => void;
+  setTouchDraw: (on: boolean) => void;
   setCamera: (camera: Camera, initialized?: boolean) => void;
   setViewport: (w: number, h: number) => void;
   setSelection: (ids: string[]) => void;
@@ -82,6 +85,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
   eraserSize: 22,
   shapeKind: 'rect',
   textSize: 24,
+  touchDraw: null,
   past: [],
   future: [],
   status: 'idle',
@@ -140,6 +144,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
   setEraserSize: (eraserSize) => set({ eraserSize }),
   setShapeKind: (shapeKind) => set({ shapeKind }),
   setTextSize: (textSize) => set({ textSize }),
+  setTouchDraw: (touchDraw) => set({ touchDraw }),
   setCamera: (camera, initialized = true) => set({ camera, cameraInitialized: initialized }),
   setViewport: (w, h) => set({ viewport: { w, h } }),
   setSelection: (selectedIds) => set({ selectedIds }),
@@ -200,5 +205,6 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
     eraserSize: s.eraserSize,
     shapeKind: s.shapeKind,
     textSize: s.textSize,
+    touchDraw: s.touchDraw,
   }),
 }));

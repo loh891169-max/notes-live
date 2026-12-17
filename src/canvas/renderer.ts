@@ -20,7 +20,8 @@ export interface RenderOptions {
   pages?: number;
 }
 
-const pathCache = new WeakMap<SceneObject, { count: number; path: Path2D }>();
+type Ink = { width: number; path: Path2D };
+const pathCache = new WeakMap<SceneObject, { count: number; ink: Ink[] }>();
 
 const LIGHT = { paper: '#fdfcf8', desk: '#e4dfd3', edge: '#cfc9bc', grid: '#bdb6a6', select: '#3b7dd8', handle: '#ffffff' };
 const DARK = { paper: '#1e1e1e', desk: '#141414', edge: '#4a4a4a', grid: '#4d4d4d', select: '#8ea2c2', handle: '#262626' };
@@ -31,53 +32,54 @@ export function inkFor(color: string, dark: boolean): string {
   return dark && color === INK_COLORS[0] ? '#dadada' : color;
 }
 
-function strokePath(stroke: Extract<SceneObject, { type: 'stroke' }>): Path2D {
-  // Strokes are mutated in place while drawing (points appended), so the cached
-  // path is only valid for the point count it was built from.
-  const cached = pathCache.get(stroke);
-  if (cached && cached.count === stroke.points.length) return cached.path;
-  const pts = stroke.points;
-  const path = new Path2D();
-  if (pts.length === 1) {
-    path.moveTo(pts[0].x, pts[0].y);
-    path.lineTo(pts[0].x + 0.01, pts[0].y + 0.01);
-  } else {
-    path.moveTo(pts[0].x, pts[0].y);
-    if (pts.length === 2) {
-      path.lineTo(pts[1].x, pts[1].y);
-    } else {
-      for (let i = 1; i < pts.length - 1; i++) {
-        const midX = (pts[i].x + pts[i + 1].x) / 2;
-        const midY = (pts[i].y + pts[i + 1].y) / 2;
-        path.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
-      }
-      const last = pts[pts.length - 1];
-      path.lineTo(last.x, last.y);
-    }
-  }
-  pathCache.set(stroke, { count: pts.length, path });
-  return path;
+type Stroke = Extract<SceneObject, { type: 'stroke' }>;
+
+/** Pencil ink follows pressure, in small steps so neighbouring points can share a path. */
+function inkWidth(stroke: Stroke, p: number | undefined): number {
+  if (p === undefined) return stroke.width;
+  return Math.max(0.5, (stroke.width * Math.round((0.45 + p * 0.9) * 20)) / 20);
 }
 
-function drawStroke(ctx: CanvasRenderingContext2D, stroke: Extract<SceneObject, { type: 'stroke' }>) {
+/** The stroke as smooth paths, one per run of equal width. */
+function inkPaths(stroke: Stroke): Ink[] {
+  // Strokes are mutated in place while drawing (points appended), so the cached
+  // paths are only valid for the point count they were built from.
+  const cached = pathCache.get(stroke);
+  if (cached && cached.count === stroke.points.length) return cached.ink;
+  const pts = stroke.points;
+  const ink: Ink[] = [];
+  let { x, y } = pts[0];
+  if (pts.length === 1) {
+    const path = new Path2D();
+    path.moveTo(x, y);
+    path.lineTo(x + 0.01, y + 0.01);
+    ink.push({ width: inkWidth(stroke, pts[0].p), path });
+  }
+  for (let i = 1; i < pts.length; i++) {
+    const width = inkWidth(stroke, pts[i].p);
+    let run = ink[ink.length - 1];
+    if (run?.width !== width) {
+      run = { width, path: new Path2D() };
+      run.path.moveTo(x, y);
+      ink.push(run);
+    }
+    const last = i === pts.length - 1;
+    x = last ? pts[i].x : (pts[i].x + pts[i + 1].x) / 2;
+    y = last ? pts[i].y : (pts[i].y + pts[i + 1].y) / 2;
+    if (last) run.path.lineTo(x, y);
+    else run.path.quadraticCurveTo(pts[i].x, pts[i].y, x, y);
+  }
+  pathCache.set(stroke, { count: pts.length, ink });
+  return ink;
+}
+
+function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
   ctx.strokeStyle = inkFor(stroke.color, palette === DARK);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const hasPressure = stroke.points.some((p) => p.p !== undefined);
-  if (!hasPressure) {
-    ctx.lineWidth = stroke.width;
-    ctx.stroke(strokePath(stroke));
-    return;
-  }
-  ctx.beginPath();
-  for (let i = 1; i < stroke.points.length; i++) {
-    const a = stroke.points[i - 1];
-    const b = stroke.points[i];
-    ctx.lineWidth = Math.max(0.5, stroke.width * (0.45 + (b.p ?? 0.5) * 0.9));
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
+  for (const { width, path } of inkPaths(stroke)) {
+    ctx.lineWidth = width;
+    ctx.stroke(path);
   }
 }
 
