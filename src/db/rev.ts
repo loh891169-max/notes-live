@@ -1,3 +1,17 @@
+import type { SceneData } from './types';
+
+type Stored = Pick<SceneData, 'objects' | 'pageCount'> & { title: string };
+
+/** Whether `now` has content that is not stored. Panning and zooming don't count. `saved` is null after a failed save. */
+export function hasChanges(now: Stored, saved: Stored | null): boolean {
+  return (
+    !saved ||
+    now.objects !== saved.objects ||
+    now.pageCount !== saved.pageCount ||
+    now.title !== saved.title
+  );
+}
+
 export class ConflictError extends Error {
   name = 'ConflictError';
 }

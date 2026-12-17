@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getNotebook, loadScene, saveNotebook } from '../../db/db';
+import { getNotebook, loadScene, saveCamera, saveNotebook } from '../../db/db';
+import { hasChanges } from '../../db/rev';
 import type { NotebookRecord } from '../../db/types';
+import { applyDrafts, clearDrafts, takeDrafts } from '../../lib/drafts';
 import { navigateToLibrary } from '../../lib/router';
 import { useEditor } from '../../state/editor';
 import { renderThumbnail } from '../../canvas/thumbnail';
@@ -20,7 +22,8 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
   const readyRef = useRef(false);
 
   const revRef = useRef(0);
-  const savedObjects = useRef<unknown>(null);
+  const saved = useRef<ReturnType<typeof useEditor.getState> | null>(null);
+  const thumbnailOf = useRef<unknown>(null);
   const inFlight = useRef<Promise<boolean> | null>(null);
   const again = useRef<{ thumbnail?: boolean } | null>(null);
 
@@ -29,11 +32,15 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     if (!st.notebookId) return true;
     // Once another tab has won, this one must not write again.
     if (st.status === 'conflict') return false;
+    const newThumbnail = opts?.thumbnail && st.objects !== thumbnailOf.current;
+    // Saving content makes other tabs with this notebook stop saving, so only do it when needed.
+    const content = newThumbnail || hasChanges(st, saved.current);
+    if (!content && st.camera === saved.current?.camera) return true;
     st.setStatus('saving');
     const now = Date.now();
     let thumbnail = notebookRef.current?.thumbnail;
     let thumbnailDark = notebookRef.current?.thumbnailDark;
-    if (opts?.thumbnail) {
+    if (newThumbnail) {
       try {
         // Nothing drawn: leave the plain cover showing.
         const empty = st.objects.length === 0;
@@ -54,18 +61,26 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       objectCount: st.objects.length,
       layout: st.layout,
     };
-    savedObjects.current = st.objects;
     try {
-      revRef.current = await saveNotebook(
-        { notebookId: st.notebookId, objects: st.objects, camera: st.camera, updatedAt: now, pageCount: st.pageCount },
-        record,
-        revRef.current,
-      );
-      notebookRef.current = record;
+      if (content) {
+        revRef.current = await saveNotebook(
+          { notebookId: st.notebookId, objects: st.objects, camera: st.camera, updatedAt: now, pageCount: st.pageCount },
+          record,
+          revRef.current,
+        );
+        notebookRef.current = record;
+        // Text added while this was saving still needs its draft.
+        if (useEditor.getState().objects === st.objects) clearDrafts(st.notebookId);
+      } else {
+        await saveCamera(st.notebookId, st.camera, revRef.current);
+      }
+      saved.current = st;
+      if (newThumbnail) thumbnailOf.current = st.objects;
       st.markSaved();
       return true;
     } catch (err) {
       console.error('Could not save notebook', err);
+      saved.current = null;
       const name = (err as Error).name;
       st.setStatus(name === 'ConflictError' ? 'conflict' : name === 'QuotaExceededError' ? 'full' : 'error');
       return false;
@@ -116,7 +131,12 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
         notebookRef.current = notebook;
         revRef.current = scene?.rev ?? 0;
         useEditor.getState().openNotebook(notebook, scene);
-        savedObjects.current = useEditor.getState().objects;
+        saved.current = useEditor.getState();
+        thumbnailOf.current = saved.current.objects;
+        const objects = applyDrafts(saved.current.objects, takeDrafts(notebookId));
+        // Otherwise they are cleared once the text put back is saved.
+        if (objects === saved.current.objects) clearDrafts(notebookId);
+        useEditor.setState({ objects });
         readyRef.current = true;
         setPhase('ready');
       } catch (err) {
@@ -131,10 +151,14 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
 
   useEffect(() => {
     if (phase !== 'ready') return;
+    // The canvas has placed the first camera by now; that is not a change to save.
+    if (saved.current) saved.current = { ...saved.current, camera: useEditor.getState().camera };
+    // Text put back from a draft.
+    if (hasChanges(useEditor.getState(), saved.current)) void persistRef.current();
     let timer: number | undefined;
     const unsubscribe = useEditor.subscribe((state, previous) => {
       if (!readyRef.current) return;
-      const released = previous.interacting && !state.interacting && state.objects !== savedObjects.current;
+      const released = previous.interacting && !state.interacting && state.objects !== saved.current?.objects;
       const content =
         released ||
         (!state.interacting && state.objects !== previous.objects) ||
@@ -149,6 +173,8 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const { status } = useEditor.getState();
       if (status === 'saving' || status === 'error' || status === 'full') e.preventDefault();
+      // After the check: this text has a draft, so it needs no warning.
+      commitOpenText();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     const onVisibility = () => {
@@ -175,8 +201,11 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
   }, []);
 
   async function goBack() {
-    const saved = await persistRef.current({ thumbnail: true });
-    if (!saved && !window.confirm('This notebook could not be saved. Leave and lose the unsaved changes?')) return;
+    // Not every browser moves focus to a tapped button.
+    commitOpenText();
+    const ok = await persistRef.current({ thumbnail: true });
+    if (!ok && !window.confirm('This notebook could not be saved. Leave and lose the unsaved changes?')) return;
+    if (!ok) clearDrafts(notebookId);
     readyRef.current = false;
     resetImageCache();
     useEditor.getState().closeNotebook();
@@ -217,6 +246,11 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       </div>
     </div>
   );
+}
+
+/** The text editor keeps its text on blur. */
+function commitOpenText() {
+  (document.activeElement as HTMLElement | null)?.blur();
 }
 
 function Notice() {

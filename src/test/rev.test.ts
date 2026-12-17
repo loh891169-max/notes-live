@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { ConflictError, nextRev } from '../db/rev';
+import { ConflictError, hasChanges, nextRev } from '../db/rev';
+
+describe('hasChanges', () => {
+  const saved = { objects: [], pageCount: 1, title: 't' };
+
+  it('is false when nothing stored differs', () => {
+    expect(hasChanges({ ...saved }, saved)).toBe(false);
+  });
+
+  it('is true for each stored change, and after a failed save', () => {
+    expect(hasChanges({ ...saved, objects: [] }, saved)).toBe(true);
+    expect(hasChanges({ ...saved, pageCount: 2 }, saved)).toBe(true);
+    expect(hasChanges({ ...saved, title: 'u' }, saved)).toBe(true);
+    expect(hasChanges(saved, null)).toBe(true);
+  });
+});
 
 describe('nextRev', () => {
   it('advances when nothing else wrote', () => {

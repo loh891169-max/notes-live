@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/editor';
 import { useTheme } from '../../state/theme';
 import { inkFor } from '../../canvas/renderer';
@@ -55,6 +55,26 @@ export function TextEditor({
     finished.current = true;
     onCommit(value);
   };
+
+  // Leaving does not always blur first. A layout effect, because NotebookScreen
+  // stops saving in its own effect cleanup, which runs after this one.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const keep = () => {
+      if (el && focusedOnce.current) finish(el.value);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') keep();
+    };
+    // Capture, so the text is in before NotebookScreen saves on the same event.
+    window.addEventListener('visibilitychange', onVisibility, true);
+    window.addEventListener('pagehide', keep, true);
+    return () => {
+      window.removeEventListener('visibilitychange', onVisibility, true);
+      window.removeEventListener('pagehide', keep, true);
+      keep();
+    };
+  }, []);
 
   return (
     <textarea

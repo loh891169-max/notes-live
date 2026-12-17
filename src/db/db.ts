@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { nextRev } from './rev';
-import type { AssetRecord, NotebookRecord, SceneData } from './types';
+import type { AssetRecord, Camera, NotebookRecord, SceneData } from './types';
 
 interface NotesDB extends DBSchema {
   notebooks: {
@@ -81,6 +81,17 @@ export async function saveNotebook(scene: SceneData, record: NotebookRecord, bas
     tx.done,
   ]);
   return rev;
+}
+
+/** Stores where the user was looking. Keeps the revision, so other tabs can go on saving. */
+export async function saveCamera(notebookId: string, camera: Camera, base: number): Promise<void> {
+  const db = await getDB();
+  const tx = db.transaction('scenes', 'readwrite');
+  const scene = await tx.store.get(notebookId);
+  // Throws if this tab is out of date.
+  nextRev(scene, base);
+  if (scene) await tx.store.put({ ...scene, camera });
+  await tx.done;
 }
 
 export async function putAsset(asset: AssetRecord): Promise<void> {

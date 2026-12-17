@@ -31,6 +31,7 @@ import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt } from '../../canv
 import { duplicateSelected } from '../../canvas/actions';
 import { renderScene } from '../../canvas/renderer';
 import { measureText } from '../../canvas/text';
+import { keepDraft } from '../../lib/drafts';
 import { newId } from '../../lib/id';
 import { insertImage } from '../../lib/insertImage';
 import { TextEditor, type EditingText } from './TextEditor';
@@ -345,6 +346,7 @@ export function CanvasStage() {
     beginEditing(null);
     const st = useEditor.getState();
     const text = value.replace(/^\s+|\s+$/g, '');
+    if (text === ed.text) return;
     if (!text) {
       if (ed.id) {
         const remaining = st.objects.filter((o) => o.id !== ed.id);
@@ -372,11 +374,12 @@ export function CanvasStage() {
           h: measured.h,
           bbox: { x, y, w: measured.w, h: measured.h },
         };
+        if (st.notebookId) keepDraft(st.notebookId, { object: updated, before: existing.text });
         st.commitObjects(st.objects.map((o) => (o.id === ed.id ? updated : o)));
       }
       return;
     }
-    st.addObject({
+    const added: TextObject = {
       id: newId(),
       type: 'text',
       x,
@@ -388,7 +391,9 @@ export function CanvasStage() {
       color: ed.color,
       fontFamily: ed.fontFamily,
       bbox: { x, y, w: measured.w, h: measured.h },
-    });
+    };
+    if (st.notebookId) keepDraft(st.notebookId, { object: added, before: null });
+    st.addObject(added);
   };
 
   function handleAt(object: SceneObject, screen: Vec, cam: Camera): Handle | null {

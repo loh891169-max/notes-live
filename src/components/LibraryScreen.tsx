@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { exportNotebook, importNotebook } from '../lib/backup';
 import { deleteNotebook, listNotebooks, putNotebook } from '../db/db';
 import { NOTEBOOK_COLORS, type Layout, type NotebookRecord } from '../db/types';
+import { clearDrafts, takeDrafts } from '../lib/drafts';
 import { newId } from '../lib/id';
 import { navigateToNotebook } from '../lib/router';
 import { timeAgo } from '../lib/time';
@@ -93,6 +94,8 @@ export function LibraryScreen() {
 
   async function removeNotebook(notebook: NotebookRecord) {
     await deleteNotebook(notebook.id);
+    takeDrafts(notebook.id);
+    clearDrafts(notebook.id);
     setNotebooks((items) => items?.filter((n) => n.id !== notebook.id) ?? null);
     setDialog(null);
   }
