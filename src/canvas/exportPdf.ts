@@ -1,4 +1,4 @@
-import type { SceneObject } from '../db/types';
+import type { Paper, SceneObject } from '../db/types';
 import { download, fileName } from '../lib/download';
 import { buildPdf } from '../lib/pdf';
 import { loadImage } from './images';
@@ -7,7 +7,7 @@ import { renderScene } from './renderer';
 
 const SCALE = 2;
 
-export async function exportPdf(title: string, objects: SceneObject[], pageCount: number): Promise<void> {
+export async function exportPdf(title: string, objects: SceneObject[], pageCount: number, paper?: Paper): Promise<void> {
   await Promise.all(objects.flatMap((o) => (o.type === 'image' ? [loadImage(o.assetId)] : [])));
   const canvas = document.createElement('canvas');
   canvas.width = PAGE_W * SCALE;
@@ -16,13 +16,14 @@ export async function exportPdf(title: string, objects: SceneObject[], pageCount
   if (!ctx) throw new Error('Canvas unavailable');
   const pages = [];
   for (let i = 0; i < pageCount; i++) {
-    // Always the light palette: this is for paper.
+    // Light unless the notebook has its own background: this is for paper.
     renderScene(ctx, objects, { x: 0, y: -pageRect(i).y * SCALE, zoom: SCALE }, {
       width: canvas.width,
       height: canvas.height,
       dpr: 1,
       selected: [],
       pages: pageCount,
+      paper,
     });
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
     if (!blob) throw new Error('Could not render a page');

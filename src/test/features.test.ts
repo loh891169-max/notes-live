@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { onDark } from '../canvas/renderer';
 import { PAGE_GAP, PAGE_H, removePage } from '../canvas/pages';
 import type { SceneObject } from '../db/types';
 import { remapBackup } from '../lib/backup';
 import { buildPdf } from '../lib/pdf';
+import { contentHash } from '../lib/sync';
 
 const image = (id: string, y: number): SceneObject => ({
   id, type: 'image', x: 0, y, w: 10, h: 10, assetId: 'a1', bbox: { x: 0, y, w: 10, h: 10 },
@@ -35,9 +37,34 @@ describe('remapBackup', () => {
     expect(out.notebook.thumbnail).toBeUndefined();
   });
 
+  it('keeps the page look but drops values that are not plain colours', () => {
+    const paper = (value: unknown) => remapBackup({ ...backup, notebook: { ...backup.notebook, paper: value } }).notebook.paper;
+    expect(paper({ pattern: 'grid', color: '#112233', grid: 'url(x)' })).toEqual({ pattern: 'grid', color: '#112233' });
+    expect(paper({ pattern: 'other' })).toBeUndefined();
+    expect(paper(undefined)).toBeUndefined();
+  });
+
   it('rejects other files', () => {
     expect(() => remapBackup({ format: 'else' })).toThrow();
     expect(() => remapBackup(null)).toThrow();
+  });
+});
+
+describe('paper', () => {
+  it('picks ink for the page, not the theme, once a background is chosen', () => {
+    expect(onDark({ pattern: 'plain', color: '#1c2740' }, false)).toBe(true);
+    expect(onDark({ pattern: 'plain', color: '#fbf3dc' }, true)).toBe(false);
+    expect(onDark({ pattern: 'plain' }, true)).toBe(true);
+    expect(onDark(undefined, false)).toBe(false);
+  });
+
+  it('counts as a change to sync, and leaves older notebooks alone', async () => {
+    const old = { id: 'notebook-1', title: 't', color: '#c96f5c', createdAt: 1, updatedAt: 1, objectCount: 0 };
+    // Fingerprint from before paper existed.
+    const before = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('["t","#c96f5c","infinite",1,[]]'));
+    const hex = Array.from(new Uint8Array(before), (b) => b.toString(16).padStart(2, '0')).join('');
+    expect(await contentHash(old)).toBe(hex);
+    expect(await contentHash({ ...old, paper: { pattern: 'grid' } })).not.toBe(hex);
   });
 });
 

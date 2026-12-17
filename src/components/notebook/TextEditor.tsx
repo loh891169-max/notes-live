@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/editor';
 import { useTheme } from '../../state/theme';
-import { inkFor } from '../../canvas/renderer';
+import { inkFor, onDark } from '../../canvas/renderer';
 import { measureText, TEXT_LINE_HEIGHT } from '../../canvas/text';
 
 export interface EditingText {
@@ -22,7 +22,8 @@ export function TextEditor({
   onCommit: (text: string) => void;
 }) {
   const camera = useEditor((s) => s.camera);
-  const dark = useTheme((s) => s.dark);
+  const paper = useEditor((s) => s.paper);
+  const dark = onDark(paper, useTheme((s) => s.dark));
   const [text, setText] = useState(editing.text);
   const ref = useRef<HTMLTextAreaElement>(null);
   const finished = useRef(false);

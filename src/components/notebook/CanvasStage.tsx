@@ -29,7 +29,7 @@ import {
 } from '../../canvas/geometry';
 import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt } from '../../canvas/pages';
 import { duplicateSelected } from '../../canvas/actions';
-import { renderScene } from '../../canvas/renderer';
+import { onDark, renderScene } from '../../canvas/renderer';
 import { measureText } from '../../canvas/text';
 import { keepDraft } from '../../lib/drafts';
 import { newId } from '../../lib/id';
@@ -78,6 +78,8 @@ export function CanvasStage() {
   const [spaceActive, setSpaceActive] = useState(false);
   const isBlank = useEditor((s) => s.objects.length === 0);
   const isA4 = useEditor((s) => s.layout === 'a4');
+  const paper = useEditor((s) => s.paper);
+  const darkTheme = useTheme((s) => s.dark);
 
   useEffect(() => useEditor.subscribe((s) => setToolState(s.tool)), []);
 
@@ -101,6 +103,7 @@ export function CanvasStage() {
       height: size.current.h,
       dpr: size.current.dpr,
       dark,
+      paper: st.paper,
       pages: st.layout === 'a4' ? st.pageCount : undefined,
     };
     const selected = st.objects.filter((o) => st.selectedIds.includes(o.id));
@@ -910,6 +913,7 @@ export function CanvasStage() {
   return (
     <div
       ref={wrapperRef}
+      data-theme={onDark(paper, darkTheme) ? 'dark' : 'light'}
       className={`canvas-wrap cursor-${cursorClass} ${spaceActive ? 'space-pan' : ''}`}
       onDrop={onDrop}
       onDragOver={(e) => e.preventDefault()}

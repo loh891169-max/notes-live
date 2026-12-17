@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { pageCamera } from '../canvas/pages';
-import type { Camera, Layout, NotebookRecord, SceneData, SceneObject, ShapeKind, Tool } from '../db/types';
+import type { Camera, Layout, NotebookRecord, Paper, SceneData, SceneObject, ShapeKind, Tool } from '../db/types';
 
 const MAX_HISTORY = 80;
 interface Snapshot {
@@ -18,6 +18,7 @@ interface EditorStore {
   title: string;
   notebookColor: string;
   layout: Layout;
+  paper: Paper | undefined;
   pageCount: number;
   objects: SceneObject[];
   camera: Camera;
@@ -73,6 +74,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
   title: '',
   notebookColor: '#c96f5c',
   layout: 'infinite',
+  paper: undefined,
   pageCount: 1,
   objects: [],
   camera: DEFAULT_CAMERA,
@@ -99,6 +101,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
       title: notebook.title,
       notebookColor: notebook.color,
       layout: notebook.layout ?? 'infinite',
+      paper: notebook.paper,
       pageCount: scene?.pageCount ?? 1,
       objects: scene?.objects ?? [],
       camera: scene?.camera ?? DEFAULT_CAMERA,
@@ -117,6 +120,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
       notebookId: null,
       title: '',
       layout: 'infinite',
+      paper: undefined,
       pageCount: 1,
       objects: [],
       camera: DEFAULT_CAMERA,

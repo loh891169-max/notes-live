@@ -1,4 +1,4 @@
-import type { Layout, SceneObject } from '../db/types';
+import type { Layout, Paper, SceneObject } from '../db/types';
 import { boundsOfObjects } from './geometry';
 import { pageRect } from './pages';
 import { renderScene } from './renderer';
@@ -8,7 +8,7 @@ const HEIGHT = 360;
 const PADDING = 26;
 
 /** Small preview of a notebook's content for the library card. */
-export function renderThumbnail(objects: SceneObject[], layout: Layout = 'infinite', dark = false): string {
+export function renderThumbnail(objects: SceneObject[], layout: Layout = 'infinite', dark = false, paper?: Paper): string {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -36,6 +36,7 @@ export function renderThumbnail(objects: SceneObject[], layout: Layout = 'infini
     selected: [],
     showGrid: false,
     dark,
+    paper,
     pages: layout === 'a4' ? 1 : undefined,
   });
   return canvas.toDataURL('image/jpeg', 0.82);

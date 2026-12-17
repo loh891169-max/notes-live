@@ -25,7 +25,7 @@ export function TopBar({ onBack }: { onBack: () => void }) {
     const st = useEditor.getState();
     setBusy(true);
     try {
-      await exportPdf(st.title, st.objects, st.pageCount);
+      await exportPdf(st.title, st.objects, st.pageCount, st.paper);
     } catch (err) {
       console.error(err);
       st.setNotice('Could not create the PDF. Try again.');

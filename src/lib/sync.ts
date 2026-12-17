@@ -29,7 +29,9 @@ const remember = (id: string, sha: string, hash: string) =>
 
 /** Fingerprint of what the user would miss. Panning and zooming don't count. */
 export async function contentHash(notebook: NotebookRecord, scene?: SceneData): Promise<string> {
-  const content = [notebook.title, notebook.color, notebook.layout ?? 'infinite', scene?.pageCount ?? 1, scene?.objects ?? []];
+  const content: unknown[] = [notebook.title, notebook.color, notebook.layout ?? 'infinite', scene?.pageCount ?? 1, scene?.objects ?? []];
+  // Only when set, so notebooks synced before this existed keep their fingerprint.
+  if (notebook.paper) content.push([notebook.paper.pattern, notebook.paper.color, notebook.paper.grid]);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(content)));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }

@@ -88,6 +88,16 @@ export interface SceneData {
 /** Fixed when the notebook is created. */
 export type Layout = 'infinite' | 'a4';
 
+export const PATTERNS = ['plain', 'dots', 'grid'] as const;
+export type Pattern = (typeof PATTERNS)[number];
+
+/** How the page looks. A missing colour follows light or dark mode. */
+export interface Paper {
+  pattern: Pattern;
+  color?: string;
+  grid?: string;
+}
+
 export interface NotebookRecord {
   id: string;
   title: string;
@@ -99,6 +109,8 @@ export interface NotebookRecord {
   objectCount: number;
   /** Missing on notebooks made before A4 pages existed: infinite. */
   layout?: Layout;
+  /** Missing on older notebooks: dots on an infinite canvas, plain on A4. */
+  paper?: Paper;
 }
 
 export interface AssetRecord {
@@ -128,6 +140,23 @@ export const NOTEBOOK_COLORS = [
   '#c47c9b',
   '#6f7f8f',
   '#a8855f',
+] as const;
+
+export const PAPER_COLORS = [
+  ['White', '#ffffff'],
+  ['Cream', '#fbf3dc'],
+  ['Mint', '#e6f2e6'],
+  ['Sky', '#e4eef8'],
+  ['Charcoal', '#2b2b2b'],
+  ['Navy', '#1c2740'],
+] as const;
+
+export const GRID_COLORS = [
+  ['Grey', '#b8b8b8'],
+  ['Blue', '#9db8d9'],
+  ['Green', '#9cc3a5'],
+  ['Red', '#e0a3a3'],
+  ['Dark grey', '#5a5a5a'],
 ] as const;
 
 export const INK_COLORS = [

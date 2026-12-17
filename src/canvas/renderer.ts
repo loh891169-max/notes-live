@@ -1,5 +1,5 @@
-import { INK_COLORS, type Camera, type SceneObject } from '../db/types';
-import { boundsIntersect, screenToWorld } from './geometry';
+import { INK_COLORS, type Bounds, type Camera, type Paper, type SceneObject } from '../db/types';
+import { boundsIntersect } from './geometry';
 import { getImage } from './images';
 import { pageRect } from './pages';
 import { fontFor, TEXT_LINE_HEIGHT } from './text';
@@ -14,6 +14,7 @@ export interface RenderOptions {
   onImageLoad?: () => void;
   showGrid?: boolean;
   dark?: boolean;
+  paper?: Paper;
   /** Drag-to-select rectangle, in world units. */
   marquee?: { x: number; y: number; w: number; h: number };
   /** Set for A4 notebooks: draw this many pages and clip content to them. */
@@ -28,6 +29,16 @@ const pathCache = new WeakMap<SceneObject, { count: number; ink: Ink[] }>();
 const LIGHT = { paper: '#fdfcf8', desk: '#e4dfd3', edge: '#cfc9bc', grid: '#bdb6a6', select: '#3b7dd8', handle: '#ffffff' };
 const DARK = { paper: '#1e1e1e', desk: '#141414', edge: '#4a4a4a', grid: '#4d4d4d', select: '#8ea2c2', handle: '#262626' };
 let palette = LIGHT;
+
+export function isDark(hex: string): boolean {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 < 128;
+}
+
+/** Whether ink lands on a dark page: a chosen background wins over the theme. */
+export function onDark(paper: Paper | undefined, dark: boolean): boolean {
+  return paper?.color ? isDark(paper.color) : dark;
+}
 
 /** The default black ink reads as light grey on a dark page. Stored colours never change. */
 export function inkFor(color: string, dark: boolean): string {
@@ -179,21 +190,32 @@ function drawObject(ctx: CanvasRenderingContext2D, obj: SceneObject, onImageLoad
   }
 }
 
-function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, width: number, height: number) {
+/** Dots or lines over the part of `view` that is on `page`, or over all of it without one. */
+function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, view: Bounds, lines: boolean, page?: Bounds) {
   let step = 26;
   while (step * camera.zoom < 18) step *= 2;
   while (step * camera.zoom > 64) step /= 2;
-  const topLeft = screenToWorld({ x: 0, y: 0 }, camera);
-  const bottomRight = screenToWorld({ x: width, y: height }, camera);
-  const startX = Math.floor(topLeft.x / step) * step;
-  const startY = Math.floor(topLeft.y / step) * step;
+  const area = page ?? view;
+  const left = Math.max(area.x, view.x);
+  const top = Math.max(area.y, view.y);
+  const right = Math.min(area.x + area.w, view.x + view.w);
+  const bottom = Math.min(area.y + area.h, view.y + view.h);
+  if (left >= right || top >= bottom) return;
+  // Each page starts its own grid, one step in from the edge.
+  const ox = page?.x ?? 0;
+  const oy = page?.y ?? 0;
+  const startX = ox + (Math.floor((left - ox) / step) + 1) * step;
+  const startY = oy + (Math.floor((top - oy) / step) + 1) * step;
+  const sx = (x: number) => Math.round(x * camera.zoom + camera.x);
+  const sy = (y: number) => Math.round(y * camera.zoom + camera.y);
   const size = Math.max(1, Math.round(camera.zoom * 0.85));
-  ctx.fillStyle = palette.grid;
-  for (let x = startX; x <= bottomRight.x; x += step) {
-    const sx = Math.round(x * camera.zoom + camera.x);
-    for (let y = startY; y <= bottomRight.y; y += step) {
-      ctx.fillRect(sx, Math.round(y * camera.zoom + camera.y), size, size);
-    }
+  if (lines) {
+    for (let x = startX; x < right; x += step) ctx.fillRect(sx(x), sy(top), size, sy(bottom) - sy(top));
+    for (let y = startY; y < bottom; y += step) ctx.fillRect(sx(left), sy(y), sx(right) - sx(left), size);
+    return;
+  }
+  for (let x = startX; x < right; x += step) {
+    for (let y = startY; y < bottom; y += step) ctx.fillRect(sx(x), sy(y), size, size);
   }
 }
 
@@ -233,7 +255,9 @@ export function renderScene(
   opts: RenderOptions,
 ) {
   const { width, height, dpr } = opts;
-  palette = opts.dark ? DARK : LIGHT;
+  palette = onDark(opts.paper, Boolean(opts.dark)) ? DARK : LIGHT;
+  const background = opts.paper?.color ?? palette.paper;
+  const pattern = opts.paper?.pattern ?? (opts.pages ? 'plain' : 'dots');
   if (opts.backdrop) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(opts.backdrop, 0, 0);
@@ -241,9 +265,8 @@ export function renderScene(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (!opts.backdrop) {
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = opts.pages ? palette.desk : palette.paper;
+    ctx.fillStyle = opts.pages ? (opts.dark ? DARK : LIGHT).desk : background;
     ctx.fillRect(0, 0, width, height);
-    if (!opts.pages && opts.showGrid !== false) drawGrid(ctx, camera, width, height);
   }
 
   const view = {
@@ -263,13 +286,24 @@ export function renderScene(
       sheets.rect(page.x, page.y, page.w, page.h);
     }
     if (!opts.backdrop) {
-      ctx.fillStyle = palette.paper;
+      ctx.fillStyle = background;
       ctx.fill(sheets);
       ctx.strokeStyle = palette.edge;
       ctx.lineWidth = 1 / camera.zoom;
       ctx.stroke(sheets);
     }
     ctx.clip(sheets);
+  }
+  if (!opts.backdrop && opts.showGrid !== false && pattern !== 'plain') {
+    ctx.save();
+    // In screen pixels, so dots and lines stay sharp.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // The dark theme's grey is too faint on a chosen dark background.
+    ctx.fillStyle = opts.paper?.grid ?? (opts.paper?.color && palette === DARK ? '#6f6f6f' : palette.grid);
+    const lines = pattern === 'grid';
+    if (!opts.pages) drawGrid(ctx, camera, view, lines);
+    for (let i = 0; i < (opts.pages ?? 0); i++) drawGrid(ctx, camera, view, lines, pageRect(i));
+    ctx.restore();
   }
   for (const obj of objects) {
     if (obj.id === opts.editingId) continue;

@@ -1,7 +1,7 @@
 import { INK_COLORS } from '../../db/types';
 import { useEditor } from '../../state/editor';
 import { useTheme } from '../../state/theme';
-import { inkFor } from '../../canvas/renderer';
+import { inkFor, onDark } from '../../canvas/renderer';
 import { duplicateSelected } from '../../canvas/actions';
 
 const WIDTHS = [1.5, 2.5, 4.5, 8];
@@ -10,7 +10,8 @@ const COLOR_NAMES = ['Black', 'Red', 'Blue', 'Green', 'Orange', 'Purple'];
 
 export function ToolOptions() {
   const tool = useEditor((s) => s.tool);
-  const dark = useTheme((s) => s.dark);
+  const paper = useEditor((s) => s.paper);
+  const dark = onDark(paper, useTheme((s) => s.dark));
   const inkColor = useEditor((s) => s.inkColor);
   const setInkColor = useEditor((s) => s.setInkColor);
   const strokeWidth = useEditor((s) => s.strokeWidth);

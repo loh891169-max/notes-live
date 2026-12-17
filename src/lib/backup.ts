@@ -1,5 +1,5 @@
 import { getAsset, getNotebook, loadScene, putAsset, saveNotebook } from '../db/db';
-import type { AssetRecord, NotebookRecord, SceneData, SceneObject } from '../db/types';
+import { PATTERNS, type AssetRecord, type NotebookRecord, type SceneData, type SceneObject } from '../db/types';
 import { download, fileName } from './download';
 import { newId } from './id';
 
@@ -13,6 +13,7 @@ export interface Backup {
 
 const TYPES = ['stroke', 'text', 'shape', 'image'];
 
+const HEX = /^#[0-9a-f]{6}$/i;
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 
 /** Checks a file that came from outside and strips anything unsafe in it. */
@@ -32,12 +33,18 @@ export function validateBackup(input: unknown): Backup {
   }
   // Previews come from the file, so only accept inline images.
   const preview = (src?: string) => (src?.startsWith('data:image/') ? src : undefined);
+  const hex = (color?: string) => (color && HEX.test(color) ? color : undefined);
+  const { paper } = data.notebook;
   return {
     ...data,
     notebook: {
       ...data.notebook,
       // The colour goes into CSS, so it must be a plain hex value.
-      color: /^#[0-9a-f]{6}$/i.test(data.notebook.color) ? data.notebook.color : '#c96f5c',
+      color: hex(data.notebook.color) ?? '#c96f5c',
+      paper:
+        paper && PATTERNS.includes(paper.pattern)
+          ? { pattern: paper.pattern, color: hex(paper.color), grid: hex(paper.grid) }
+          : undefined,
       thumbnail: preview(data.notebook.thumbnail),
       thumbnailDark: preview(data.notebook.thumbnailDark),
     },

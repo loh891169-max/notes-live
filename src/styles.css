@@ -1230,6 +1230,37 @@ textarea:focus-visible {
   gap: 8px;
 }
 
+.swatches {
+  align-items: center;
+}
+
+/* The ring of colours says "pick any"; the middle shows the current one. */
+.field input.swatch[type='color'] {
+  width: 32px;
+  height: 32px;
+  padding: 5px;
+  border: 0;
+  border-radius: 50%;
+  background: conic-gradient(#e66, #ec5, #6c6, #5cc, #66e, #c5c, #e66);
+  cursor: pointer;
+}
+
+.field input.swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.field input.swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
+}
+
+@media (pointer: coarse) {
+  .field input.swatch[type='color'] {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 .zoom-btn[aria-label='Add page'] {
   display: flex;
   align-items: center;
@@ -1397,6 +1428,28 @@ textarea:focus-visible {
   text-align: center;
   color: var(--ink-faint);
   pointer-events: none;
+}
+
+/* The page can be dark in a light theme and the other way round. */
+[data-theme='light'] > .canvas-hint {
+  color: #6b655a;
+}
+
+[data-theme='dark'] > .canvas-hint {
+  color: #999999;
+}
+
+[data-theme='light'] > .eraser-cursor {
+  border-color: rgba(30, 29, 26, 0.55);
+}
+
+/* Keep dark colours visible on the dark dialog and toolbar. */
+[data-theme='dark'] [role='group'] .swatch:not(.selected) {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+[data-theme='dark'] .color-dot:first-child {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.8));
 }
 
 .shortcuts {

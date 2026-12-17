@@ -44,8 +44,8 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       try {
         // Nothing drawn: leave the plain cover showing.
         const empty = st.objects.length === 0;
-        thumbnail = empty ? undefined : renderThumbnail(st.objects, st.layout);
-        thumbnailDark = empty ? undefined : renderThumbnail(st.objects, st.layout, true);
+        thumbnail = empty ? undefined : renderThumbnail(st.objects, st.layout, false, st.paper);
+        thumbnailDark = empty ? undefined : renderThumbnail(st.objects, st.layout, true, st.paper);
       } catch (err) {
         console.error('Thumbnail failed', err);
       }
@@ -60,6 +60,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       thumbnailDark,
       objectCount: st.objects.length,
       layout: st.layout,
+      paper: st.paper,
     };
     try {
       if (content) {

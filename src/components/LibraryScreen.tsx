@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { exportNotebook, importNotebook } from '../lib/backup';
 import { deleteNotebook, listNotebooks, putNotebook } from '../db/db';
-import { NOTEBOOK_COLORS, type Layout, type NotebookRecord } from '../db/types';
+import { isDark } from '../canvas/renderer';
+import {
+  GRID_COLORS,
+  NOTEBOOK_COLORS,
+  PAPER_COLORS,
+  PATTERNS,
+  type Layout,
+  type NotebookRecord,
+  type Paper,
+  type Pattern,
+} from '../db/types';
 import { clearDrafts, takeDrafts } from '../lib/drafts';
 import { newId } from '../lib/id';
 import { navigateToNotebook } from '../lib/router';
@@ -13,6 +23,7 @@ import { useTheme } from '../state/theme';
 import { Modal } from '../components/Modal';
 import { ThemeToggle } from '../components/ThemeToggle';
 
+const PATTERN_NAMES = { plain: 'Plain', dots: 'Dot grid', grid: 'Full grid' };
 const COVER_NAMES = ['Terracotta', 'Mustard', 'Sage', 'Teal', 'Lavender', 'Rose', 'Slate', 'Tan'];
 
 type DialogState =
@@ -71,7 +82,7 @@ export function LibraryScreen() {
     }
   }
 
-  async function createNotebook(title: string, color: string, layout: Layout) {
+  async function createNotebook(title: string, color: string, layout: Layout, paper: Paper) {
     const record: NotebookRecord = {
       id: newId(),
       title: title.trim() || 'Untitled notebook',
@@ -80,6 +91,7 @@ export function LibraryScreen() {
       updatedAt: Date.now(),
       objectCount: 0,
       layout,
+      paper,
     };
     await putNotebook(record);
     navigateToNotebook(record.id);
@@ -217,8 +229,8 @@ export function LibraryScreen() {
           initialTitle=""
           initialColor={NOTEBOOK_COLORS[notebooks?.length ? notebooks.length % NOTEBOOK_COLORS.length : 0]}
           onCancel={() => setDialog(null)}
-          chooseLayout
-          onSubmit={(title, color, layout) => void createNotebook(title, color, layout)}
+          isNew
+          onSubmit={(title, color, layout, paper) => void createNotebook(title, color, layout, paper)}
         />
       )}
 
@@ -316,12 +328,64 @@ function NotebookCard({
   );
 }
 
+function ColorField({
+  label,
+  colors,
+  value,
+  onChange,
+}: {
+  label: string;
+  colors: ReadonlyArray<readonly [name: string, hex: string]>;
+  /** Undefined follows light or dark mode. */
+  value: string | undefined;
+  onChange: (value: string | undefined) => void;
+}) {
+  const custom = value !== undefined && !colors.some(([, hex]) => hex === value);
+  return (
+    <div className="field" role="group" aria-label={label}>
+      <span>{label}</span>
+      <div className="swatches">
+        <button
+          type="button"
+          className={`btn small ghost ${value === undefined ? 'active' : ''}`}
+          onClick={() => onChange(undefined)}
+          aria-pressed={value === undefined}
+          title="Follows light or dark mode"
+        >
+          Auto
+        </button>
+        {colors.map(([name, hex]) => (
+          <button
+            key={hex}
+            type="button"
+            className={`swatch ${value === hex ? 'selected' : ''}`}
+            style={{ background: hex, color: isDark(hex) ? '#fff' : '#1f1f1d' }}
+            onClick={() => onChange(hex)}
+            aria-label={name}
+            aria-pressed={value === hex}
+          >
+            {value === hex && <Icon name="check" size={13} />}
+          </button>
+        ))}
+        <input
+          type="color"
+          className={`swatch ${custom ? 'selected' : ''}`}
+          value={value ?? colors[0][1]}
+          onChange={(e) => onChange(e.target.value)}
+          title="Custom color"
+          aria-label={`Custom ${label.toLowerCase()}`}
+        />
+      </div>
+    </div>
+  );
+}
+
 function NotebookDialog({
   title,
   action,
   initialTitle,
   initialColor,
-  chooseLayout,
+  isNew,
   onCancel,
   onSubmit,
 }: {
@@ -329,13 +393,20 @@ function NotebookDialog({
   action: string;
   initialTitle: string;
   initialColor: string;
-  chooseLayout?: boolean;
+  isNew?: boolean;
   onCancel: () => void;
-  onSubmit: (title: string, color: string, layout: Layout) => void;
+  onSubmit: (title: string, color: string, layout: Layout, paper: Paper) => void;
 }) {
   const [name, setName] = useState(initialTitle);
   const [color, setColor] = useState(initialColor);
   const [layout, setLayout] = useState<Layout>('infinite');
+  const [chosen, setPattern] = useState<Pattern | null>(null);
+  const [background, setBackground] = useState<string>();
+  const [grid, setGrid] = useState<string>();
+  // Until one is picked, each layout starts with the page it always had.
+  const pattern = chosen ?? (layout === 'a4' ? 'plain' : 'dots');
+  const submit = () =>
+    onSubmit(name, color, layout, { pattern, color: background, grid: pattern === 'plain' ? undefined : grid });
 
   return (
     <Modal
@@ -346,7 +417,7 @@ function NotebookDialog({
           <button className="btn ghost" onClick={onCancel}>
             Cancel
           </button>
-          <button className="btn primary" onClick={() => onSubmit(name, color, layout)}>
+          <button className="btn primary" onClick={submit}>
             {action}
           </button>
         </>
@@ -360,10 +431,10 @@ function NotebookDialog({
           placeholder="Untitled notebook"
           maxLength={80}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && onSubmit(name, color, layout)}
+          onKeyDown={(e) => e.key === 'Enter' && submit()}
         />
       </label>
-      {chooseLayout && (
+      {isNew && (
         <div className="field">
           <span>Layout</span>
           <div className="layouts">
@@ -384,6 +455,30 @@ function NotebookDialog({
             can't be changed later.
           </p>
         </div>
+      )}
+      {isNew && (
+        <>
+          <div className="field">
+            <span>Page</span>
+            <div className="layouts">
+              {PATTERNS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`btn ${pattern === value ? 'primary' : 'ghost'}`}
+                  onClick={() => setPattern(value)}
+                  aria-pressed={pattern === value}
+                >
+                  {PATTERN_NAMES[value]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <ColorField label="Background" colors={PAPER_COLORS} value={background} onChange={setBackground} />
+          {pattern !== 'plain' && (
+            <ColorField label="Grid color" colors={GRID_COLORS} value={grid} onChange={setGrid} />
+          )}
+        </>
       )}
       <div className="field">
         <span>Cover</span>
