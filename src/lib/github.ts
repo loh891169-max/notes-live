@@ -47,22 +47,21 @@ export class GitHubError extends Error {
 function explain(status: number): string {
   if (status === 401) return 'GitHub rejected the token. It may have expired.';
   if (status === 403) return 'GitHub refused. Check the token has Contents: Read and write, or wait if you made many requests.';
-  if (status === 404) return 'Repository not found, or the token cannot access it.';
+  if (status === 404) return "Repository not found. Check its name, and that the token's Repository access includes it.";
   if (status === 409 || status === 422) return 'The file changed on GitHub while uploading. Try again.';
   return `GitHub returned an error (${status}).`;
 }
 
-async function call(settings: GitHubSettings, path: string, init: RequestInit & { raw?: boolean } = {}) {
-  const repo = settings.repo.split('/').map(encodeURIComponent).join('/');
+async function request(token: string, url: string, init: RequestInit & { raw?: boolean } = {}) {
   let response: Response;
   try {
-    response = await fetch(`${API}/repos/${repo}${path}`, {
+    response = await fetch(url, {
       ...init,
       // A cached answer would hide changes made on another device.
       cache: 'no-store',
       headers: {
         Accept: init.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
-        Authorization: `Bearer ${settings.token}`,
+        Authorization: `Bearer ${token}`,
         'X-GitHub-Api-Version': '2022-11-28',
       },
     });
@@ -71,6 +70,16 @@ async function call(settings: GitHubSettings, path: string, init: RequestInit & 
   }
   if (!response.ok) throw new GitHubError(explain(response.status), response.status);
   return response;
+}
+
+function call(settings: GitHubSettings, path: string, init: RequestInit & { raw?: boolean } = {}) {
+  const repo = settings.repo.split('/').map(encodeURIComponent).join('/');
+  return request(settings.token, `${API}/repos/${repo}${path}`, init);
+}
+
+/** The account the token belongs to. */
+export async function tokenOwner(token: string): Promise<string> {
+  return (await (await request(token, `${API}/user`)).json()).login;
 }
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');

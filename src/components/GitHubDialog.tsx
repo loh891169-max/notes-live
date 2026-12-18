@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { GitHubSettings, RemoteFile } from '../lib/github';
+import { tokenOwner, type GitHubSettings, type RemoteFile } from '../lib/github';
 import { connect, disconnect, download, listRemote, loadSettings, type Status } from '../lib/sync';
 import { Modal } from './Modal';
+
+const NEW_REPO = 'https://github.com/new?name=my-notes&visibility=private';
+// Opens GitHub's form with the name, a year's lifetime and Contents: Read and write already set.
+const NEW_TOKEN =
+  'https://github.com/settings/personal-access-tokens/new?name=Notes+Live&description=Sync+notebooks+from+Notes+Live&expires_in=366&contents=write';
 
 const STATUS: Record<Status, string> = {
   new: 'Not on this device',
@@ -45,6 +50,8 @@ export function GitHubDialog({ onClose, onReceived }: { onClose: () => void; onR
       token: String(form.get('token')).trim(),
     };
     void run(async () => {
+      // Just the name: the repository is in the token's own account.
+      if (!next.repo.includes('/')) next.repo = `${await tokenOwner(next.token)}/${next.repo}`;
       await connect(next);
       setSettings(next);
     });
@@ -66,13 +73,26 @@ export function GitHubDialog({ onClose, onReceived }: { onClose: () => void; onR
 
       {!settings ? (
         <form onSubmit={submit}>
-          <p className="modal-text">
-            Keep notebooks in a <strong>private</strong> repository of yours to open them on other devices. Create a
-            fine-grained token limited to that one repository, with Contents set to Read and write.
-          </p>
+          <p className="modal-text">Keep notebooks in a private GitHub repository of yours to open them on other devices.</p>
+          <ol className="modal-text">
+            <li>
+              <a href={NEW_REPO} target="_blank" rel="noreferrer">
+                Create a private repository
+              </a>{' '}
+              for your notes.
+            </li>
+            <li>
+              <a href={NEW_TOKEN} target="_blank" rel="noreferrer">
+                Create a token
+              </a>
+              . It opens filled in. Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong>{' '}
+              and pick that repository, then generate and copy the token.
+            </li>
+            <li>Enter both below.</li>
+          </ol>
           <label className="field">
             <span>Repository</span>
-            <input name="repo" placeholder="your-name/my-notes" pattern=".+/.+" required autoCapitalize="off" />
+            <input name="repo" placeholder="my-notes" required autoCapitalize="off" autoCorrect="off" spellCheck={false} />
           </label>
           <label className="field">
             <span>Access token</span>
@@ -80,9 +100,6 @@ export function GitHubDialog({ onClose, onReceived }: { onClose: () => void; onR
           </label>
           <p className="layout-hint">The token is saved in this browser. Don't connect on a shared computer.</p>
           <div className="modal-foot">
-            <a className="btn ghost" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">
-              Create a token
-            </a>
             <button className="btn primary" disabled={busy}>
               {busy ? 'Checking…' : 'Connect'}
             </button>
