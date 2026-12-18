@@ -11,7 +11,7 @@ interface Snapshot {
 
 const DEFAULT_CAMERA: Camera = { x: 0, y: 0, zoom: 1 };
 
-export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'full' | 'conflict';
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'full' | 'conflict';
 
 interface EditorStore {
   notebookId: string | null;

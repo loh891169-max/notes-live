@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export function readRoute(): string | null {
+function readRoute(): string | null {
   const hash = window.location.hash;
   if (hash.startsWith('#/n/')) {
     const id = decodeURIComponent(hash.slice(4));

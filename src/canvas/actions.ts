@@ -1,8 +1,8 @@
-import { useEditor } from '../state/editor';
-import { boundsOfObjects, clamp, zoomAt } from './geometry';
+import type { SceneObject, Vec } from '../db/types';
 import { newId } from '../lib/id';
+import { useEditor } from '../state/editor';
+import { boundsOfObjects, clamp, MIN_ZOOM, shiftObject, zoomAt } from './geometry';
 import { PAGE_GAP, PAGE_H, offsetOntoPage, pageCamera, removePage } from './pages';
-import { shiftObject } from './geometry';
 
 export function zoomBy(factor: number) {
   const st = useEditor.getState();
@@ -24,8 +24,7 @@ export function zoomToFit() {
   if (!w || !h) return;
   if (st.layout === 'a4') {
     // Fit the width of whichever page is in the middle of the screen.
-    const middle = (h / 2 - st.camera.y) / st.camera.zoom;
-    st.setCamera(pageCamera(clamp(Math.floor(middle / (PAGE_H + PAGE_GAP)), 0, st.pageCount - 1), w));
+    st.setCamera(pageCamera(visiblePage(), w));
     return;
   }
   const bounds = boundsOfObjects(st.objects);
@@ -36,7 +35,7 @@ export function zoomToFit() {
   const pad = 80;
   const zoom = clamp(
     Math.min((w - pad * 2) / Math.max(bounds.w, 1), (h - pad * 2) / Math.max(bounds.h, 1)),
-    0.05,
+    MIN_ZOOM,
     2,
   );
   st.setCamera({
@@ -47,7 +46,7 @@ export function zoomToFit() {
 }
 
 /** The page in the middle of the screen. */
-export function visiblePage(): number {
+function visiblePage(): number {
   const { camera, viewport, pageCount } = useEditor.getState();
   const middle = (viewport.h / 2 - camera.y) / camera.zoom;
   return clamp(Math.floor(middle / (PAGE_H + PAGE_GAP)), 0, pageCount - 1);
@@ -66,15 +65,18 @@ export function duplicateSelected() {
   const st = useEditor.getState();
   const chosen = st.objects.filter((o) => st.selectedIds.includes(o.id));
   if (chosen.length === 0) return;
-  let dx = 16 / st.camera.zoom;
-  let dy = dx;
-  const bounds = boundsOfObjects(chosen);
-  if (st.layout === 'a4' && bounds) {
-    const offset = offsetOntoPage({ ...bounds, x: bounds.x + dx, y: bounds.y + dy }, st.pageCount);
-    dx += offset.x;
-    dy += offset.y;
-  }
+  const step = 16 / st.camera.zoom;
+  const { x: dx, y: dy } = keepOnPage(chosen, step, step);
   const copies = chosen.map((o) => ({ ...shiftObject(o, dx, dy), id: newId() }));
   st.commitObjects([...st.objects, ...copies]);
   st.setSelection(copies.map((o) => o.id));
+}
+
+/** Trims a move of `objects` so they land on a page. */
+export function keepOnPage(objects: SceneObject[], dx: number, dy: number): Vec {
+  const { layout, pageCount } = useEditor.getState();
+  const b = boundsOfObjects(objects);
+  if (layout !== 'a4' || !b) return { x: dx, y: dy };
+  const offset = offsetOntoPage({ ...b, x: b.x + dx, y: b.y + dy }, pageCount);
+  return { x: dx + offset.x, y: dy + offset.y };
 }

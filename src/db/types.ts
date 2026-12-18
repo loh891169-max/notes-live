@@ -133,6 +133,9 @@ export type Tool =
   | 'eraser-object'
   | 'eraser-pixel';
 
+/** Title of a notebook left unnamed. */
+export const UNTITLED = 'Untitled notebook';
+
 export const NOTEBOOK_COLORS = [
   '#c96f5c',
   '#d9a441',

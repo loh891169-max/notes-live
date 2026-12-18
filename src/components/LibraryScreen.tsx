@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { exportNotebook, importNotebook } from '../lib/backup';
 import { deleteNotebook, listNotebooks, putNotebook } from '../db/db';
-import { defaultPattern, NOTEBOOK_COLORS, type Layout, type NotebookRecord, type Paper } from '../db/types';
+import { defaultPattern, NOTEBOOK_COLORS, UNTITLED, type Layout, type NotebookRecord, type Paper } from '../db/types';
 import { clearDrafts, takeDrafts } from '../lib/drafts';
 import { newId } from '../lib/id';
 import { navigateToNotebook } from '../lib/router';
 import { timeAgo } from '../lib/time';
-import { Icon } from '../components/Icon';
+import { Icon } from './Icon';
 import { GitHubDialog } from './GitHubDialog';
 import { loadSettings, upload } from '../lib/sync';
 import { useTheme } from '../state/theme';
-import { Modal } from '../components/Modal';
+import { Modal } from './Modal';
 import { PaperFields } from './PaperFields';
-import { ThemeToggle } from '../components/ThemeToggle';
+import { ThemeToggle } from './ThemeToggle';
 
 const COVER_NAMES = ['Terracotta', 'Mustard', 'Sage', 'Teal', 'Lavender', 'Rose', 'Slate', 'Tan'];
 
@@ -75,7 +75,7 @@ export function LibraryScreen() {
   async function createNotebook(title: string, color: string, layout: Layout, paper: Paper) {
     const record: NotebookRecord = {
       id: newId(),
-      title: title.trim() || 'Untitled notebook',
+      title: title.trim() || UNTITLED,
       color,
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -88,7 +88,7 @@ export function LibraryScreen() {
   }
 
   async function renameNotebook(notebook: NotebookRecord, title: string, color: string) {
-    const updated = { ...notebook, title: title.trim() || 'Untitled notebook', color, updatedAt: Date.now() };
+    const updated = { ...notebook, title: title.trim() || UNTITLED, color, updatedAt: Date.now() };
     await putNotebook(updated);
     setNotebooks((items) => items?.map((n) => (n.id === updated.id ? updated : n)) ?? null);
     setDialog(null);
@@ -96,6 +96,7 @@ export function LibraryScreen() {
 
   async function removeNotebook(notebook: NotebookRecord) {
     await deleteNotebook(notebook.id);
+    // clearDrafts only removes drafts this tab has taken.
     takeDrafts(notebook.id);
     clearDrafts(notebook.id);
     setNotebooks((items) => items?.filter((n) => n.id !== notebook.id) ?? null);
@@ -363,7 +364,7 @@ function NotebookDialog({
         <input
           autoFocus
           value={name}
-          placeholder="Untitled notebook"
+          placeholder={UNTITLED}
           maxLength={80}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && submit()}
@@ -395,13 +396,13 @@ function NotebookDialog({
       <div className="field">
         <span>Cover</span>
         <div className="swatches">
-          {NOTEBOOK_COLORS.map((c) => (
+          {NOTEBOOK_COLORS.map((c, i) => (
             <button
               key={c}
               className={`swatch ${color === c ? 'selected' : ''}`}
               style={{ background: c }}
               onClick={() => setColor(c)}
-              aria-label={`${COVER_NAMES[NOTEBOOK_COLORS.indexOf(c)]} cover`}
+              aria-label={`${COVER_NAMES[i]} cover`}
               aria-pressed={color === c}
               type="button"
             >

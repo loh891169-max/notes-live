@@ -1,4 +1,4 @@
-import { INK_COLORS, type Bounds, type Camera, type Paper, type SceneObject } from '../db/types';
+import { INK_COLORS, type Bounds, type Camera, type Paper, type SceneObject, type ShapeObject, type StrokeObject, type TextObject, type ImageObject } from '../db/types';
 import { boundsIntersect } from './geometry';
 import { getImage } from './images';
 import { pageRect } from './pages';
@@ -45,16 +45,14 @@ export function inkFor(color: string, dark: boolean): string {
   return dark && color === INK_COLORS[0] ? '#dadada' : color;
 }
 
-type Stroke = Extract<SceneObject, { type: 'stroke' }>;
-
 /** Pencil ink follows pressure, in small steps so neighbouring points can share a path. */
-function inkWidth(stroke: Stroke, p: number | undefined): number {
+function inkWidth(stroke: StrokeObject, p: number | undefined): number {
   if (p === undefined) return stroke.width;
   return Math.max(0.5, (stroke.width * Math.round((0.45 + p * 0.9) * 20)) / 20);
 }
 
 /** The stroke as smooth paths, one per run of equal width. */
-function inkPaths(stroke: Stroke): Ink[] {
+function inkPaths(stroke: StrokeObject): Ink[] {
   // Strokes are mutated in place while drawing (points appended), so the cached
   // paths are only valid for the point count they were built from.
   const cached = pathCache.get(stroke);
@@ -86,7 +84,7 @@ function inkPaths(stroke: Stroke): Ink[] {
   return ink;
 }
 
-function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
+function drawStroke(ctx: CanvasRenderingContext2D, stroke: StrokeObject) {
   ctx.strokeStyle = inkFor(stroke.color, palette === DARK);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -96,7 +94,7 @@ function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
   }
 }
 
-function drawShape(ctx: CanvasRenderingContext2D, shape: Extract<SceneObject, { type: 'shape' }>) {
+function drawShape(ctx: CanvasRenderingContext2D, shape: ShapeObject) {
   ctx.lineWidth = shape.strokeWidth;
   ctx.strokeStyle = inkFor(shape.stroke, palette === DARK);
   if (shape.shape === 'rect') {
@@ -141,7 +139,7 @@ function drawShape(ctx: CanvasRenderingContext2D, shape: Extract<SceneObject, { 
   ctx.stroke();
 }
 
-function drawText(ctx: CanvasRenderingContext2D, text: Extract<SceneObject, { type: 'text' }>) {
+function drawText(ctx: CanvasRenderingContext2D, text: TextObject) {
   ctx.fillStyle = inkFor(text.color, palette === DARK);
   ctx.font = fontFor(text.fontSize, text.fontFamily);
   ctx.textBaseline = 'top';
@@ -153,7 +151,7 @@ function drawText(ctx: CanvasRenderingContext2D, text: Extract<SceneObject, { ty
 
 function drawImageObject(
   ctx: CanvasRenderingContext2D,
-  image: Extract<SceneObject, { type: 'image' }>,
+  image: ImageObject,
   onImageLoad?: () => void,
 ) {
   const img = getImage(image.assetId, onImageLoad);
@@ -220,7 +218,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, view: Bounds, l
   }
 }
 
-export function drawSelection(ctx: CanvasRenderingContext2D, object: SceneObject, camera: Camera) {
+function drawSelection(ctx: CanvasRenderingContext2D, object: SceneObject, camera: Camera) {
   const b = object.bbox;
   const x = b.x * camera.zoom + camera.x;
   const y = b.y * camera.zoom + camera.y;

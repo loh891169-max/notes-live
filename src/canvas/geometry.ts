@@ -19,9 +19,12 @@ export function worldToScreen(p: Vec, cam: Camera): Vec {
   return { x: p.x * cam.zoom + cam.x, y: p.y * cam.zoom + cam.y };
 }
 
+export const MIN_ZOOM = 0.05;
+const MAX_ZOOM = 8;
+
 /** Zoom keeping the world point under `screen` fixed. */
-export function zoomAt(cam: Camera, screen: Vec, factor: number, min = 0.05, max = 8): Camera {
-  const zoom = clamp(cam.zoom * factor, min, max);
+export function zoomAt(cam: Camera, screen: Vec, factor: number): Camera {
+  const zoom = clamp(cam.zoom * factor, MIN_ZOOM, MAX_ZOOM);
   const world = screenToWorld(screen, cam);
   return { zoom, x: screen.x - world.x * zoom, y: screen.y - world.y * zoom };
 }
@@ -54,7 +57,7 @@ export function expandBounds(b: Bounds, pad: number): Bounds {
   return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
 }
 
-export function boundsUnion(a: Bounds, b: Bounds): Bounds {
+function boundsUnion(a: Bounds, b: Bounds): Bounds {
   const x = Math.min(a.x, b.x);
   const y = Math.min(a.y, b.y);
   const right = Math.max(a.x + a.w, b.x + b.w);
@@ -73,11 +76,11 @@ export function boundsIntersect(a: Bounds, b: Bounds): boolean {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
 }
 
-export function pointInBounds(p: Vec, b: Bounds): boolean {
+function pointInBounds(p: Vec, b: Bounds): boolean {
   return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 }
 
-export function distToSegmentSq(p: Vec, a: Vec, b: Vec): number {
+function distToSegmentSq(p: Vec, a: Vec, b: Vec): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lengthSq = dx * dx + dy * dy;
@@ -88,7 +91,7 @@ export function distToSegmentSq(p: Vec, a: Vec, b: Vec): number {
   return x * x + y * y;
 }
 
-export function distToPolyline(p: Vec, path: Vec[]): number {
+function distToPolyline(p: Vec, path: Vec[]): number {
   if (path.length === 0) return Infinity;
   if (path.length === 1) return Math.hypot(p.x - path[0].x, p.y - path[0].y);
   let best = Infinity;
@@ -245,7 +248,7 @@ export function shiftObject(obj: SceneObject, dx: number, dy: number): SceneObje
   return { ...obj, x: obj.x + dx, y: obj.y + dy, bbox: { ...obj.bbox, x: obj.bbox.x + dx, y: obj.bbox.y + dy } };
 }
 
-export function shapeBBox(x: number, y: number, w: number, h: number, strokeWidth: number): Bounds {
+function shapeBBox(x: number, y: number, w: number, h: number, strokeWidth: number): Bounds {
   const pad = strokeWidth / 2 + 1;
   return {
     x: Math.min(x, x + w) - pad,

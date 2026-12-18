@@ -12,7 +12,6 @@ import { useEditor } from '../../state/editor';
 import { useTheme } from '../../state/theme';
 import {
   boundsIntersect,
-  boundsOfObjects,
   boundsOfPoints,
   expandBounds,
   hitObject,
@@ -26,18 +25,18 @@ import {
   simplifyPoints,
   splitStroke,
   worldToScreen,
+  zoomAt,
 } from '../../canvas/geometry';
 import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt } from '../../canvas/pages';
-import { duplicateSelected } from '../../canvas/actions';
+import { keepOnPage } from '../../canvas/actions';
 import { onDark, renderScene } from '../../canvas/renderer';
 import { measureText, TEXT_FONT } from '../../canvas/text';
 import { keepDraft } from '../../lib/drafts';
 import { newId } from '../../lib/id';
 import { insertImage } from '../../lib/insertImage';
 import { TextEditor, type EditingText } from './TextEditor';
+import { useShortcuts } from './useShortcuts';
 
-const MIN_ZOOM = 0.05;
-const MAX_ZOOM = 8;
 /** A touch this close to the pencil in time is the writing hand, not a finger. */
 const PALM_MS = 500;
 /** Up to PALM_MS after the pencil, one touch does nothing alone but a second finger makes a pinch. */
@@ -70,7 +69,6 @@ export function CanvasStage() {
   /** When the first finger landed, and the page at that moment. */
   const touchStart = useRef<{ at: number; camera: Camera; objects: SceneObject[] } | null>(null);
   const pinch = useRef<{ dist: number; center: Vec; camera: Camera } | null>(null);
-  const spaceDown = useRef(false);
   const editingRef = useRef<EditingText | null>(null);
   const drawRef = useRef<() => void>(() => undefined);
   /** The finished page, kept while a stroke is drawn so each frame only adds that stroke. */
@@ -78,7 +76,7 @@ export function CanvasStage() {
 
   const [tool, setToolState] = useState(() => useEditor.getState().tool);
   const [editing, setEditing] = useState<EditingText | null>(null);
-  const [spaceActive, setSpaceActive] = useState(false);
+  const { spaceDown, spaceActive } = useShortcuts();
   const isBlank = useEditor((s) => s.objects.length === 0);
   const isA4 = useEditor((s) => s.layout === 'a4');
   const paper = useEditor((s) => s.paper);
@@ -205,10 +203,7 @@ export function CanvasStage() {
       const screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
       const st = useEditor.getState();
       if (e.ctrlKey || e.metaKey) {
-        const factor = Math.exp(-e.deltaY * 0.0018);
-        const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, st.camera.zoom * factor));
-        const world = screenToWorld(screen, st.camera);
-        st.setCamera({ zoom, x: screen.x - world.x * zoom, y: screen.y - world.y * zoom });
+        st.setCamera(zoomAt(st.camera, screen, Math.exp(-e.deltaY * 0.0018)));
       } else {
         st.setCamera({ ...st.camera, x: st.camera.x - e.deltaX, y: st.camera.y - e.deltaY });
       }
@@ -217,142 +212,6 @@ export function CanvasStage() {
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [schedule]);
-
-  // Keyboard shortcuts.
-  useEffect(() => {
-    const isTyping = (target: EventTarget | null) => {
-      const el = target as HTMLElement | null;
-      return Boolean(el?.matches?.('textarea, input:not([type=range]), [contenteditable]'));
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || document.querySelector('.modal')) return;
-      const st = useEditor.getState();
-      const mod = e.ctrlKey || e.metaKey;
-
-      if (e.code === 'Space') {
-        // Space still has to press a focused button.
-        if ((e.target as HTMLElement).closest?.('button, a, input')) return;
-        spaceDown.current = true;
-        setSpaceActive(true);
-        e.preventDefault();
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) st.redo();
-        else st.undo();
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'a') {
-        e.preventDefault();
-        st.setTool('select');
-        st.setSelection(st.objects.map((o) => o.id));
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        duplicateSelected();
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        st.redo();
-        return;
-      }
-      if (mod && e.key === '0') {
-        e.preventDefault();
-        const { w, h } = st.viewport;
-        const zoom = 1;
-        const world = screenToWorld({ x: w / 2, y: h / 2 }, st.camera);
-        st.setCamera({ zoom, x: w / 2 - world.x * zoom, y: h / 2 - world.y * zoom });
-        return;
-      }
-      if (mod && (e.key === '=' || e.key === '+')) {
-        e.preventDefault();
-        const { w, h } = st.viewport;
-        const world = screenToWorld({ x: w / 2, y: h / 2 }, st.camera);
-        const zoom = Math.min(MAX_ZOOM, st.camera.zoom * 1.2);
-        st.setCamera({ zoom, x: w / 2 - world.x * zoom, y: h / 2 - world.y * zoom });
-        return;
-      }
-      if (mod && e.key === '-') {
-        e.preventDefault();
-        const { w, h } = st.viewport;
-        const world = screenToWorld({ x: w / 2, y: h / 2 }, st.camera);
-        const zoom = Math.max(MIN_ZOOM, st.camera.zoom / 1.2);
-        st.setCamera({ zoom, x: w / 2 - world.x * zoom, y: h / 2 - world.y * zoom });
-        return;
-      }
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        st.deleteSelected();
-        return;
-      }
-      if (e.key.startsWith('Arrow') && st.selectedIds.length > 0) {
-        e.preventDefault();
-        const step = (e.shiftKey ? 10 : 1) / st.camera.zoom;
-        let dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
-        let dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        ({ x: dx, y: dy } = keepOnPage(st.objects.filter((o) => st.selectedIds.includes(o.id)), dx, dy));
-        st.commitObjects(st.objects.map((o) => (st.selectedIds.includes(o.id) ? shiftObject(o, dx, dy) : o)));
-        return;
-      }
-      if (e.key === 'Escape') {
-        st.setSelection([]);
-        return;
-      }
-      switch (e.key.toLowerCase()) {
-        case 'v':
-          st.setTool('select');
-          break;
-        case 'h':
-          st.setTool('hand');
-          break;
-        case 'p':
-          st.setTool('pen');
-          break;
-        case '?':
-          window.dispatchEvent(new Event('show-help'));
-          break;
-        case 'n':
-          if (!mod && !e.repeat) st.addPage();
-          break;
-        case 't':
-          st.setTool('text');
-          break;
-        case 'r':
-          st.setTool('shape');
-          break;
-        case 'e':
-          st.setTool('eraser-object');
-          break;
-        case 'x':
-          st.setTool('eraser-pixel');
-          break;
-      }
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
-        spaceDown.current = false;
-        setSpaceActive(false);
-      }
-    };
-    const onBlur = () => {
-      spaceDown.current = false;
-      setSpaceActive(false);
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
-    };
-  }, []);
 
   // Paste images anywhere in the notebook.
   useEffect(() => {
@@ -397,12 +256,22 @@ export function CanvasStage() {
     schedule();
   };
 
+  /** Opens the text under a world point for editing. False if there is none. */
+  const editTextAt = (world: Vec): boolean => {
+    const st = useEditor.getState();
+    const hit = hitTopmost(st.objects.filter((o) => o.type === 'text'), world, 6 / st.camera.zoom);
+    if (hit?.type !== 'text') return false;
+    const { id, x, y, text, fontSize, color, fontFamily } = hit;
+    beginEditing({ id, x, y, text, fontSize, color, fontFamily });
+    return true;
+  };
+
   const commitEditing = (value: string) => {
     const ed = editingRef.current;
     if (!ed) return;
     beginEditing(null);
     const st = useEditor.getState();
-    const text = value.replace(/^\s+|\s+$/g, '');
+    const text = value.trim();
     if (text === ed.text) return;
     if (!text) {
       if (ed.id) {
@@ -470,15 +339,20 @@ export function CanvasStage() {
     return null;
   }
 
+  /** The first change of an erase saves an undo step; the rest of the drag joins it. */
+  const recordEraseOnce = () => {
+    const g = gesture.current;
+    if (g && (g.kind === 'erase-object' || g.kind === 'erase-pixel') && !g.pushed) {
+      useEditor.getState().beginHistory();
+      g.pushed = true;
+    }
+  };
+
   const eraseObjectsAt = (pt: Vec, radius: number) => {
     const st = useEditor.getState();
     const remaining = st.objects.filter((o) => !hitObject(o, pt, radius));
     if (remaining.length === st.objects.length) return;
-    const g = gesture.current;
-    if (g && (g.kind === 'erase-object' || g.kind === 'erase-pixel') && !g.pushed) {
-      st.beginHistory();
-      g.pushed = true;
-    }
+    recordEraseOnce();
     st.setObjectsLive(remaining);
     st.setSelection([]);
   };
@@ -505,11 +379,7 @@ export function CanvasStage() {
       }
     }
     if (!changed) return;
-    const g = gesture.current;
-    if (g && (g.kind === 'erase-object' || g.kind === 'erase-pixel') && !g.pushed) {
-      st.beginHistory();
-      g.pushed = true;
-    }
+    recordEraseOnce();
     st.setObjectsLive(next);
     st.setSelection([]);
   };
@@ -663,22 +533,7 @@ export function CanvasStage() {
         return;
       }
       case 'text': {
-        const hit = hitTopmost(
-          st.objects.filter((o) => o.type === 'text'),
-          world,
-          6 / st.camera.zoom,
-        );
-        if (hit && hit.type === 'text') {
-          beginEditing({
-            id: hit.id,
-            x: hit.x,
-            y: hit.y,
-            text: hit.text,
-            fontSize: hit.fontSize,
-            color: hit.color,
-            fontFamily: hit.fontFamily,
-          });
-        } else {
+        if (!editTextAt(world)) {
           beginEditing({
             id: null,
             x: world.x,
@@ -726,13 +581,9 @@ export function CanvasStage() {
       const dist = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
       const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const initial = pinch.current;
-      const worldCenter = screenToWorld(initial.center, initial.camera);
-      const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, initial.camera.zoom * (dist / initial.dist)));
-      st.setCamera({
-        zoom,
-        x: center.x - worldCenter.x * zoom,
-        y: center.y - worldCenter.y * zoom,
-      });
+      // Zoom about where the fingers started, then follow them as they move.
+      const zoomed = zoomAt(initial.camera, initial.center, dist / initial.dist);
+      st.setCamera({ ...zoomed, x: zoomed.x + center.x - initial.center.x, y: zoomed.y + center.y - initial.center.y });
       schedule();
       return;
     }
@@ -890,24 +741,7 @@ export function CanvasStage() {
 
   function onDoubleClick(e: ReactMouseEvent<HTMLCanvasElement>) {
     const st = useEditor.getState();
-    const world = screenToWorld(screenPoint(e), st.camera);
-    const hit = hitTopmost(
-      st.objects.filter((o) => o.type === 'text'),
-      world,
-      6 / st.camera.zoom,
-    );
-    if (hit && hit.type === 'text') {
-      st.setTool('text');
-      beginEditing({
-        id: hit.id,
-        x: hit.x,
-        y: hit.y,
-        text: hit.text,
-        fontSize: hit.fontSize,
-        color: hit.color,
-        fontFamily: hit.fontFamily,
-      });
-    }
+    if (editTextAt(screenToWorld(screenPoint(e), st.camera))) st.setTool('text');
   }
 
   function onDrop(e: ReactDragEvent<HTMLDivElement>) {
@@ -919,16 +753,7 @@ export function CanvasStage() {
     void insertImage(file, world);
   }
 
-  const cursorClass =
-    tool === 'eraser-object' || tool === 'eraser-pixel'
-      ? 'eraser'
-      : tool === 'hand'
-        ? 'hand'
-        : tool === 'text'
-          ? 'text'
-          : tool === 'select'
-            ? 'select'
-            : 'crosshair';
+  const cursorClass = tool.startsWith('eraser') ? 'eraser' : tool === 'hand' || tool === 'text' || tool === 'select' ? tool : 'crosshair';
 
   return (
     <div
@@ -972,15 +797,6 @@ function onStartPage(start: Vec, p: Vec): Vec {
   if (layout !== 'a4') return p;
   const index = pageIndexAt(start, pageCount);
   return index === -1 ? p : clampToPage(p, index);
-}
-
-/** Trim a move so the selection lands on a page. */
-function keepOnPage(objects: SceneObject[], dx: number, dy: number): Vec {
-  const { layout, pageCount } = useEditor.getState();
-  const b = boundsOfObjects(objects);
-  if (layout !== 'a4' || !b) return { x: dx, y: dy };
-  const offset = offsetOntoPage({ ...b, x: b.x + dx, y: b.y + dy }, pageCount);
-  return { x: dx + offset.x, y: dy + offset.y };
 }
 
 /** Only a pencil has real pressure; other ink keeps one width. */

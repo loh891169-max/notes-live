@@ -35,7 +35,7 @@ export function toBase64(text: string): string {
   return btoa(binary);
 }
 
-export class GitHubError extends Error {
+class GitHubError extends Error {
   constructor(
     message: string,
     readonly status: number,

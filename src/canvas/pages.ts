@@ -1,5 +1,5 @@
 import type { Bounds, Camera, SceneObject, Vec } from '../db/types';
-import { clamp, shiftObject } from './geometry';
+import { clamp, MIN_ZOOM, shiftObject } from './geometry';
 
 /** A4 at 96 dpi, so 100% zoom is roughly real size. Pages are stacked downwards. */
 export const PAGE_W = 794;
@@ -43,12 +43,12 @@ export function offsetOntoPage(b: Bounds, count: number): Vec {
 
 /** Camera that fits the page width, with the given page's top near the top of the screen. */
 export function pageCamera(index: number, viewportWidth: number, zoom?: number): Camera {
-  const z = zoom ?? clamp((viewportWidth - 48) / PAGE_W, 0.05, 1);
+  const z = zoom ?? clamp((viewportWidth - 48) / PAGE_W, MIN_ZOOM, 1);
   return { zoom: z, x: (viewportWidth - PAGE_W * z) / 2, y: 76 - pageRect(index).y * z };
 }
 
 /** The page a box belongs to, going by its centre. */
-export function pageOf(b: Bounds): number {
+function pageOf(b: Bounds): number {
   return Math.max(0, Math.floor((b.y + b.h / 2 + PAGE_GAP / 2) / (PAGE_H + PAGE_GAP)));
 }
 

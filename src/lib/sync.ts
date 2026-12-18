@@ -41,7 +41,7 @@ async function localHash(id: string): Promise<string | null> {
   return notebook ? contentHash(notebook, scene) : null;
 }
 
-/** True if some notebook has changes that GitHub does not have. Without GitHub, that is every notebook. */
+/** True if some notebook has changes that GitHub does not have. Without GitHub, that is every notebook. Also used by e2e/storage.spec.ts. */
 export async function hasUnpushed(): Promise<boolean> {
   const last = synced();
   for (const notebook of await listNotebooks()) if ((await localHash(notebook.id)) !== last[notebook.id]?.hash) return true;

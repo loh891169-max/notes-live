@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getNotebook, loadScene, saveCamera, saveNotebook } from '../../db/db';
 import { hasChanges } from '../../db/rev';
-import type { NotebookRecord } from '../../db/types';
+import { UNTITLED, type NotebookRecord } from '../../db/types';
 import { applyDrafts, clearDrafts, takeDrafts } from '../../lib/drafts';
 import { navigateToLibrary } from '../../lib/router';
 import { requestPersistence } from '../../lib/sync';
@@ -35,7 +35,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     if (!st.notebookId) return true;
     // Once another tab has won, this one must not write again.
     if (st.status === 'conflict') return false;
-    const newThumbnail = 
+    const newThumbnail =
       opts?.thumbnail && (st.objects !== thumbnailOf.current?.objects || st.paper !== thumbnailOf.current?.paper);
     // Saving content makes other tabs with this notebook stop saving, so only do it when needed.
     const content = newThumbnail || hasChanges(st, saved.current);
@@ -56,7 +56,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     }
     const record: NotebookRecord = {
       id: st.notebookId,
-      title: st.title.trim() || 'Untitled notebook',
+      title: st.title.trim() || UNTITLED,
       color: st.notebookColor,
       createdAt: notebookRef.current?.createdAt ?? now,
       updatedAt: now,
