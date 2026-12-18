@@ -1,4 +1,14 @@
+import { useState } from 'react';
+import { pageMiddleOnScreen } from '../canvas/pages';
+import { useEditor } from '../state/editor';
 import { Modal } from './Modal';
+
+// Over the first page of an A4 notebook; a whiteboard has no page, so the window's middle.
+function firstPageMiddle() {
+  const { layout, camera } = useEditor.getState();
+  const view = document.querySelector('.canvas-wrap')?.getBoundingClientRect();
+  return layout === 'a4' && view ? pageMiddleOnScreen(0, camera, view) : undefined;
+}
 
 const SHORTCUTS: Array<[string, string]> = [
   ['V', 'Select (drag empty space to select several)'],
@@ -17,8 +27,9 @@ const SHORTCUTS: Array<[string, string]> = [
 ];
 
 export function HelpDialog({ onClose }: { onClose: () => void }) {
+  const [at] = useState(firstPageMiddle);
   return (
-    <Modal title="Shortcuts" onClose={onClose}>
+    <Modal title="Shortcuts" onClose={onClose} at={at}>
       <dl className="shortcuts">
         {SHORTCUTS.map(([keys, what]) => (
           <div key={keys}>

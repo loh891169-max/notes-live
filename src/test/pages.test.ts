@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { PAGE_GAP, PAGE_H, PAGE_W, clampToPage, offsetOntoPage, pageIndexAt, pageRect } from '../canvas/pages';
+import { PAGE_GAP, PAGE_H, PAGE_W, clampToPage, offsetOntoPage, pageIndexAt, pageMiddleOnScreen, pageRect } from '../canvas/pages';
 
 describe('A4 pages', () => {
+  it('centres on the part of the first page that is on screen', () => {
+    const view = { left: 0, top: 50, right: 1000, bottom: 750 }; // canvas below a 50px top bar
+    // Whole page fits at half zoom: its own middle.
+    expect(pageMiddleOnScreen(0, { x: 100, y: 0, zoom: 0.5 }, view)).toEqual({ x: 100 + PAGE_W / 4, y: 50 + PAGE_H / 4 });
+    // Page runs off the bottom: the middle of the visible part.
+    expect(pageMiddleOnScreen(0, { x: 103, y: 76, zoom: 1 }, view)).toEqual({ x: 500, y: (126 + 750) / 2 });
+  });
+
   it('finds the page under a point and rejects the desk and gaps', () => {
     expect(pageIndexAt({ x: 10, y: 10 }, 2)).toBe(0);
     expect(pageIndexAt({ x: 10, y: pageRect(1).y + 1 }, 2)).toBe(1);

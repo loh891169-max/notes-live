@@ -30,13 +30,12 @@ import {
 import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt } from '../../canvas/pages';
 import { duplicateSelected } from '../../canvas/actions';
 import { onDark, renderScene } from '../../canvas/renderer';
-import { measureText } from '../../canvas/text';
+import { measureText, TEXT_FONT } from '../../canvas/text';
 import { keepDraft } from '../../lib/drafts';
 import { newId } from '../../lib/id';
 import { insertImage } from '../../lib/insertImage';
 import { TextEditor, type EditingText } from './TextEditor';
 
-const TEXT_FONT = 'Inter, system-ui, sans-serif';
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
 /** A touch this close to the pencil in time is the writing hand, not a finger. */

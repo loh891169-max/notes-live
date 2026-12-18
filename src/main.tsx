@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './state/theme';
+import '@fontsource-variable/instrument-sans';
 import './styles.css';
 import { requestPersistence } from './lib/sync';
 

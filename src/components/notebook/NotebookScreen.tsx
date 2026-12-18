@@ -7,6 +7,7 @@ import { navigateToLibrary } from '../../lib/router';
 import { requestPersistence } from '../../lib/sync';
 import { useEditor } from '../../state/editor';
 import { renderThumbnail } from '../../canvas/thumbnail';
+import { TEXT_FONT, withTextFont } from '../../canvas/text';
 import { resetImageCache } from '../../canvas/images';
 import { CanvasStage } from './CanvasStage';
 import { Toolbar } from './Toolbar';
@@ -128,7 +129,12 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     resetImageCache();
     (async () => {
       try {
-        const [notebook, scene] = await Promise.all([getNotebook(notebookId), loadScene(notebookId)]);
+        const [notebook, scene] = await Promise.all([
+          getNotebook(notebookId),
+          loadScene(notebookId),
+          // Old text boxes are measured again in this font below. Opening goes on if it fails.
+          document.fonts.load(`16px ${TEXT_FONT}`).catch(() => {}),
+        ]);
         if (!alive) return;
         if (!notebook) {
           setPhase('missing');
@@ -136,7 +142,8 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
         }
         notebookRef.current = notebook;
         revRef.current = scene?.rev ?? 0;
-        useEditor.getState().openNotebook(notebook, scene);
+        // Old text boxes switch font here, before the saved copy is noted, so opening alone is not an edit.
+        useEditor.getState().openNotebook(notebook, scene && { ...scene, objects: withTextFont(scene.objects) });
         saved.current = useEditor.getState();
         thumbnailOf.current = { objects: saved.current.objects, paper: saved.current.paper };
         const objects = applyDrafts(saved.current.objects, takeDrafts(notebookId));

@@ -10,6 +10,16 @@ export function pageRect(index: number): Bounds {
   return { x: 0, y: index * (PAGE_H + PAGE_GAP), w: PAGE_W, h: PAGE_H };
 }
 
+/** Screen point at the middle of the part of a page that shows inside `view`, the canvas's box on screen. */
+export function pageMiddleOnScreen(index: number, cam: Camera, view: { left: number; top: number; right: number; bottom: number }): Vec {
+  const p = pageRect(index);
+  const x1 = clamp(view.left + cam.x + p.x * cam.zoom, view.left, view.right);
+  const x2 = clamp(view.left + cam.x + (p.x + p.w) * cam.zoom, view.left, view.right);
+  const y1 = clamp(view.top + cam.y + p.y * cam.zoom, view.top, view.bottom);
+  const y2 = clamp(view.top + cam.y + (p.y + p.h) * cam.zoom, view.top, view.bottom);
+  return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+}
+
 /** The page under a world point, or -1 on the desk around the pages. */
 export function pageIndexAt(p: Vec, count: number): number {
   const i = Math.floor(p.y / (PAGE_H + PAGE_GAP));

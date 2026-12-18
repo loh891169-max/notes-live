@@ -1,5 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import type { Vec } from '../db/types';
 import { Icon } from './Icon';
 
 interface ModalProps {
@@ -9,11 +10,29 @@ interface ModalProps {
   footer?: ReactNode;
   /** Sits at the edge and leaves the page behind it clear. */
   side?: boolean;
+  /** Screen point to centre on instead of the window's middle. Kept inside the window. */
+  at?: Vec;
 }
 
-export function Modal({ title, onClose, children, footer, side }: ModalProps) {
+export function Modal({ title, onClose, children, footer, side, at }: ModalProps) {
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef(document.activeElement as HTMLElement | null);
+
+  // offset* ignore the opening animation's transform, so the measure is exact.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!at || !el) return;
+    const place = () => {
+      const pad = 18;
+      const left = Math.max(pad, Math.min(at.x - el.offsetWidth / 2, innerWidth - el.offsetWidth - pad));
+      const top = Math.max(pad, Math.min(at.y - el.offsetHeight / 2, innerHeight - el.offsetHeight - pad));
+      el.style.translate = `${left - el.offsetLeft}px ${top - el.offsetTop}px`;
+    };
+    place();
+    // Rotating an iPad narrows the window: keep the box inside it.
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [at]);
 
   // Move focus in on open and hand it back on close.
   useEffect(() => {
