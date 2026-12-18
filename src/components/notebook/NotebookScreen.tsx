@@ -4,6 +4,7 @@ import { hasChanges } from '../../db/rev';
 import type { NotebookRecord } from '../../db/types';
 import { applyDrafts, clearDrafts, takeDrafts } from '../../lib/drafts';
 import { navigateToLibrary } from '../../lib/router';
+import { requestPersistence } from '../../lib/sync';
 import { useEditor } from '../../state/editor';
 import { renderThumbnail } from '../../canvas/thumbnail';
 import { resetImageCache } from '../../canvas/images';
@@ -74,6 +75,8 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
         notebookRef.current = record;
         // Text added while this was saving still needs its draft.
         if (useEditor.getState().objects === st.objects) clearDrafts(st.notebookId);
+        // This change is not on GitHub yet.
+        requestPersistence().catch(() => undefined);
       } else {
         await saveCamera(st.notebookId, st.camera, revRef.current);
       }

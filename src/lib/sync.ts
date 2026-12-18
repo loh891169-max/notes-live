@@ -1,4 +1,4 @@
-import { getNotebook, loadScene, replaceNotebook } from '../db/db';
+import { getNotebook, listNotebooks, loadScene, replaceNotebook } from '../db/db';
 import type { NotebookRecord, SceneData } from '../db/types';
 import { buildBackup, emptyScene, toAsset, validateBackup, type Backup } from './backup';
 import { checkRepo, listFiles, readFile, remotePath, removeFile, writeFile, type GitHubSettings, type RemoteFile } from './github';
@@ -39,6 +39,25 @@ export async function contentHash(notebook: NotebookRecord, scene?: SceneData): 
 async function localHash(id: string): Promise<string | null> {
   const [notebook, scene] = await Promise.all([getNotebook(id), loadScene(id)]);
   return notebook ? contentHash(notebook, scene) : null;
+}
+
+/** True if some notebook has changes that GitHub does not have. Without GitHub, that is every notebook. */
+export async function hasUnpushed(): Promise<boolean> {
+  const last = synced();
+  for (const notebook of await listNotebooks()) if ((await localHash(notebook.id)) !== last[notebook.id]?.hash) return true;
+  return false;
+}
+
+let asked = false;
+
+/** While notes exist only on this device, asks the browser not to clear them when space runs low. Once per visit. */
+export async function requestPersistence(): Promise<void> {
+  if (asked || !navigator.storage?.persist) return;
+  asked = true;
+  if (await navigator.storage.persisted()) return;
+  if (await hasUnpushed()) await navigator.storage.persist();
+  // Nothing to lose yet: ask once there is.
+  else asked = false;
 }
 
 export type Status = 'new' | 'newer' | 'current' | 'edited';

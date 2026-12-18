@@ -1,7 +1,7 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
 import type { Tool } from '../../db/types';
 import { useEditor } from '../../state/editor';
-import { screenToWorld } from '../../canvas/geometry';
+import { clamp, screenToWorld } from '../../canvas/geometry';
 import { insertImage } from '../../lib/insertImage';
 import { Icon, type IconName } from '../Icon';
 
@@ -24,6 +24,57 @@ export function Toolbar() {
   const undo = useEditor((s) => s.undo);
   const redo = useEditor((s) => s.redo);
   const fileRef = useRef<HTMLInputElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  // null keeps the CSS spot (bottom centre) until the user first drags the bar.
+  const [pos, setPos] = useState<{ x: number; y: number; vertical: boolean } | null>(null);
+  const grab = useRef<{ dx: number; dy: number } | null>(null);
+  const pointer = useRef({ x: 0, y: 0 });
+
+  function onGripDown(e: PointerEvent<HTMLDivElement>) {
+    const r = barRef.current!.getBoundingClientRect();
+    grab.current = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function onGripMove(e: PointerEvent<HTMLDivElement>) {
+    if (!grab.current) return;
+    const area = barRef.current!.parentElement!.getBoundingClientRect();
+    const x = e.clientX - area.left;
+    pointer.current = { x, y: e.clientY - area.top };
+    // Stand the bar up once the pointer is in the outer band near the left or right wall.
+    const edge = Math.max(80, area.width * 0.15);
+    setPos({
+      x: x - grab.current.dx,
+      y: pointer.current.y - grab.current.dy,
+      vertical: x < edge || x > area.width - edge,
+    });
+  }
+
+  // Keep the bar inside the canvas area after it moves, flips or the window resizes.
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!pos || !bar) return;
+    const m = 8;
+    const area = bar.parentElement!;
+    const x = Math.max(m, Math.min(pos.x, area.clientWidth - bar.offsetWidth - m));
+    const y = Math.max(m, Math.min(pos.y, area.clientHeight - bar.offsetHeight - m));
+    if (x === pos.x && y === pos.y) return;
+    // Re-grab the bar where the pointer now is, so it follows at once instead of
+    // waiting for the pointer to cover the distance the bar was pushed (e.g. after a flip).
+    if (grab.current) {
+      grab.current = {
+        dx: clamp(pointer.current.x - x, 0, bar.offsetWidth),
+        dy: clamp(pointer.current.y - y, 0, bar.offsetHeight),
+      };
+    }
+    setPos({ ...pos, x, y });
+  }, [pos]);
+
+  useEffect(() => {
+    const reclamp = () => setPos((p) => p && { ...p });
+    window.addEventListener('resize', reclamp);
+    return () => window.removeEventListener('resize', reclamp);
+  }, []);
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -35,7 +86,22 @@ export function Toolbar() {
   }
 
   return (
-    <div className="toolbar" role="toolbar" aria-label="Drawing tools">
+    <div
+      ref={barRef}
+      className={`toolbar ${pos?.vertical ? 'vertical' : ''}`}
+      role="toolbar"
+      aria-label="Drawing tools"
+      aria-orientation={pos?.vertical ? 'vertical' : 'horizontal'}
+      style={pos ? { left: pos.x, top: pos.y, bottom: 'auto', transform: 'none' } : undefined}
+    >
+      <div
+        className="toolbar-grip"
+        title="Drag to move the toolbar"
+        onPointerDown={onGripDown}
+        onPointerMove={onGripMove}
+        onPointerUp={() => (grab.current = null)}
+        onPointerCancel={() => (grab.current = null)}
+      />
       {tools.map((t) => {
         // One eraser button covers both modes; the options bar switches them.
         const active = tool === t.id || (t.id === 'eraser-object' && tool === 'eraser-pixel');

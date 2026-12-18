@@ -65,6 +65,42 @@ test('fingers draw until a pencil is used, then move the page', async ({ page })
   expect(after.camera.x).toBe(before.camera.x + 80);
 });
 
+test('a quick pinch right after the pencil zooms', async ({ page }) => {
+  await play(page, [...stroke('pen', 1, 200, 200), 200]);
+  const before = await editor(page);
+  await play(page, [
+    ['down', 'touch', 2, 400, 400], ['down', 'touch', 3, 500, 400], ['move', 'touch', 2, 350, 400], ['move', 'touch', 3, 550, 400],
+    ['up', 'touch', 2, 350, 400], ['up', 'touch', 3, 550, 400],
+  ]);
+  expect((await editor(page)).camera.zoom).toBeGreaterThan(before.camera.zoom * 1.5);
+});
+
+for (const touchDraw of [true, false]) {
+  test(`a palm landing soon after the pencil lifts does nothing, touch drawing ${touchDraw ? 'on' : 'off'}`, async ({ page }) => {
+    await play(page, [...stroke('pen', 1, 200, 200), LATER]);
+    await set(page, { touchDraw });
+    const before = await editor(page);
+    await play(page, [...stroke('pen', 1, 200, 300), 250, ...stroke('touch', 2, 600, 500)]);
+    const after = await editor(page);
+    expect(after.camera).toEqual(before.camera);
+    expect(after.objects).toHaveLength(2);
+  });
+}
+
+test('a quick touch right after switching tool uses that tool', async ({ page }) => {
+  await play(page, stroke('pen', 1, 200, 200));
+  await set(page, { tool: 'eraser-object', touchDraw: true });
+  await play(page, [200, ...stroke('touch', 2, 200, 200)]);
+  expect((await editor(page)).objects).toHaveLength(0);
+});
+
+test('a quick touch after picking a tool with the pencil, which then hovers away over the page, uses that tool', async ({ page }) => {
+  await play(page, stroke('pen', 1, 200, 200));
+  await set(page, { tool: 'eraser-object', touchDraw: true });
+  await play(page, [['move', 'pen', 1, 400, 100], ['move', 'pen', 1, 500, 150], 200, ...stroke('touch', 2, 200, 200)]);
+  expect((await editor(page)).objects).toHaveLength(0);
+});
+
 test('a palm just before, during or just after writing does nothing', async ({ page }) => {
   await play(page, [...stroke('pen', 1, 200, 200), LATER]);
   const before = await editor(page);
@@ -117,6 +153,31 @@ test('quick pencil strokes after a palm are all kept', async ({ page }) => {
   const { objects } = await editor(page);
   expect(objects).toHaveLength(2);
   expect(objects.every((o: any) => o.points[0].p !== undefined)).toBe(true);
+});
+
+test('moves over the page and its bars are kept from Scribble, but sliders still drag', async ({ page }) => {
+  const cancelled = (selector: string) =>
+    page.locator(selector).first().evaluate((el) => {
+      // Desktop WebKit cannot build a Touch; the listener only looks at the target.
+      const e = new Event('touchmove', { bubbles: true, cancelable: true });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    });
+  expect(await cancelled('.scene-canvas')).toBe(true);
+  expect(await cancelled('.toolbar .tool-btn')).toBe(true);
+  await set(page, { tool: 'eraser-object' });
+  expect(await cancelled('input[type=range]')).toBe(false);
+});
+
+test('the pencil erases right after it picks the eraser', async ({ page }) => {
+  await play(page, stroke('pen', 1, 200, 200));
+  await page.getByRole('button', { name: 'Eraser', exact: true }).evaluate((button) => {
+    for (const type of ['pointerdown', 'pointerup'])
+      button.dispatchEvent(new PointerEvent(type, { pointerType: 'pen', pointerId: 5, bubbles: true }));
+    (button as HTMLElement).click();
+  });
+  await play(page, [300, ...stroke('pen', 6, 190, 200)]);
+  expect((await editor(page)).objects).toHaveLength(0);
 });
 
 test('a finger line drawn on purpose stays when the pencil lands soon after', async ({ page }) => {

@@ -79,6 +79,7 @@ test('the background can be changed later, and the library preview follows', asy
   // #e4eef8, give or take JPEG rounding.
   [228, 238, 248].forEach((v, i) => expect(Math.abs(corner[i] - v)).toBeLessThan(4));
   await page.locator('.cover').click();
+  await page.waitForSelector('.scene-canvas');
   await expect.poll(() => count(page, '#e4eef8')).toBeGreaterThan(100_000);
 });
 

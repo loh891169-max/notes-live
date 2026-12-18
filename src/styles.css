@@ -841,6 +841,40 @@ textarea:focus-visible {
   background: var(--line);
 }
 
+.toolbar-grip {
+  flex: none;
+  align-self: stretch;
+  width: 12px;
+  margin-right: 2px;
+  border-radius: 6px;
+  background: radial-gradient(circle, var(--line) 1.5px, transparent 2px) center / 6px 6px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.toolbar-grip:active {
+  cursor: grabbing;
+}
+
+.toolbar.vertical {
+  flex-direction: column;
+  width: auto;
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+}
+
+.toolbar.vertical .toolbar-grip {
+  width: auto;
+  height: 12px;
+  margin: 0 0 2px;
+}
+
+.toolbar.vertical .toolbar-sep {
+  width: 22px;
+  height: 1px;
+  margin: 5px 0;
+}
+
 .eraser-dot {
   position: absolute;
   right: 5px;
@@ -1156,6 +1190,11 @@ textarea:focus-visible {
 
   .toolbar-sep {
     margin: 0 1px;
+  }
+
+  .toolbar.vertical .tool-btn {
+    flex: none;
+    width: 44px;
   }
 
   .tool-options {

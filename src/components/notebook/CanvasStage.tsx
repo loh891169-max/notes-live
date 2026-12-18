@@ -41,6 +41,8 @@ const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
 /** A touch this close to the pencil in time is the writing hand, not a finger. */
 const PALM_MS = 500;
+/** Up to PALM_MS after the pencil, one touch does nothing alone but a second finger makes a pinch. */
+const AFTER_PEN_MS = 100;
 
 type Gesture =
   | { kind: 'pan'; start: Vec; camera: Camera }
@@ -62,6 +64,8 @@ export function CanvasStage() {
   const draft = useRef<SceneObject | null>(null);
   const pointers = useRef(new Map<number, Vec & { type: string }>());
   const penAt = useRef(-Infinity);
+  /** A tool was picked since the pencil last touched the page, so its hovering is only it leaving. */
+  const picked = useRef(false);
   /** Ignored touches that are still on the screen. */
   const palms = useRef(new Set<number>());
   /** When the first finger landed, and the page at that moment. */
@@ -82,6 +86,16 @@ export function CanvasStage() {
   const darkTheme = useTheme((s) => s.dark);
 
   useEffect(() => useEditor.subscribe((s) => setToolState(s.tool)), []);
+  // Picking a tool means the hand left the page, so the next touch is a finger.
+  useEffect(
+    () =>
+      useEditor.subscribe((s, prev) => {
+        if (s.tool === prev.tool) return;
+        penAt.current = -Infinity;
+        picked.current = true;
+      }),
+    [],
+  );
 
   const schedule = useCallback(() => {
     if (frame.current) return;
@@ -170,12 +184,16 @@ export function CanvasStage() {
   }, [schedule]);
 
   // iPadOS can take pencil strokes for handwriting-to-text (Scribble) unless the move is cancelled.
+  // That includes the bars over the page: a pencil tap there starts handwriting that eats the next strokes.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const onTouchMove = (e: TouchEvent) => e.preventDefault();
-    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
-    return () => canvas.removeEventListener('touchmove', onTouchMove);
+    const area = canvasRef.current?.closest<HTMLElement>('.canvas-area');
+    if (!area) return;
+    const onTouchMove = (e: TouchEvent) => {
+      // Sliders still need to drag.
+      if (!(e.target as Element).closest('input')) e.preventDefault();
+    };
+    area.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => area.removeEventListener('touchmove', onTouchMove);
   }, []);
 
   // Wheel: zoom with ctrl/cmd (trackpad pinch), pan otherwise.
@@ -524,7 +542,7 @@ export function CanvasStage() {
     if (e.pointerType === 'touch') {
       // Primary means no other touch is down, so a lift was missed.
       if (e.isPrimary) palms.current.clear();
-      if (palms.current.size || held.some((p) => p.type === 'pen') || e.timeStamp - penAt.current < PALM_MS) {
+      if (palms.current.size || held.some((p) => p.type === 'pen') || e.timeStamp - penAt.current < AFTER_PEN_MS) {
         palms.current.add(e.pointerId);
         return;
       }
@@ -541,6 +559,7 @@ export function CanvasStage() {
     const { camera, objects, touchDraw, setTouchDraw, setCamera } = useEditor.getState();
     if (e.pointerType === 'pen') {
       penAt.current = e.timeStamp;
+      picked.current = false;
       if (touchDraw === null) setTouchDraw(false);
       // ...and drop a palm that landed first, with whatever it started.
       if (held.some((p) => p.type === 'touch')) {
@@ -580,6 +599,8 @@ export function CanvasStage() {
       return;
     }
     if (pointers.current.size > 1) return;
+    // Likely the writing hand: it may only join a second finger in a pinch.
+    if (e.pointerType === 'touch' && e.timeStamp - penAt.current < PALM_MS) return;
 
     // Unless fingers draw, one finger moves the page.
     if (e.button === 1 || st.tool === 'hand' || spaceDown.current || (e.pointerType === 'touch' && st.touchDraw === false)) {
@@ -694,7 +715,7 @@ export function CanvasStage() {
   function onPointerMove(e: ReactPointerEvent<HTMLCanvasElement>) {
     const st = useEditor.getState();
     const screen = screenPoint(e);
-    if (e.pointerType === 'pen') penAt.current = e.timeStamp;
+    if (e.pointerType === 'pen' && !picked.current) penAt.current = e.timeStamp;
     // An ignored touch or a hovering pencil must not move anything.
     const down = pointers.current.has(e.pointerId);
     if (down || e.pointerType !== 'touch') updateEraserCursor(screen);

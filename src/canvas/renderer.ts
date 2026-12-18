@@ -214,8 +214,9 @@ function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, view: Bounds, l
     for (let y = startY; y < bottom; y += step) ctx.fillRect(sx(left), sy(y), sx(right) - sx(left), size);
     return;
   }
+  const dot = Math.max(1, Math.round(camera.zoom * 1.7));
   for (let x = startX; x < right; x += step) {
-    for (let y = startY; y < bottom; y += step) ctx.fillRect(sx(x), sy(y), size, size);
+    for (let y = startY; y < bottom; y += step) ctx.fillRect(sx(x), sy(y), dot, dot);
   }
 }
 
