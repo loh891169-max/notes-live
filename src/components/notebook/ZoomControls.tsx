@@ -6,7 +6,7 @@ import { Icon } from '../Icon';
 export function ZoomControls() {
   const zoom = useEditor((s) => s.camera.zoom);
   const objectCount = useEditor((s) => s.objects.length);
-  const isA4 = useEditor((s) => s.layout === 'a4');
+  const isA4 = useEditor((s) => s.layout !== 'infinite');
   const pageCount = useEditor((s) => s.pageCount);
   const addPage = useEditor((s) => s.addPage);
   const ref = useRef<HTMLInputElement>(null);

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { pageCamera } from '../canvas/pages';
+import { pageCamera, setPageSize } from '../canvas/pages';
 import type { Camera, Layout, NotebookRecord, Paper, SceneData, SceneObject, ShapeKind, Tool } from '../db/types';
 
 const MAX_HISTORY = 80;
@@ -95,7 +95,8 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
   lastSavedAt: null,
   interacting: false,
 
-  openNotebook: (notebook, scene) =>
+  openNotebook: (notebook, scene) => {
+    setPageSize(notebook.layout ?? 'infinite');
     set({
       notebookId: notebook.id,
       title: notebook.title,
@@ -113,7 +114,8 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
       notice: null,
       lastSavedAt: null,
       interacting: false,
-    }),
+    });
+  },
 
   closeNotebook: () =>
     set({
@@ -135,7 +137,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
 
   addPage: () => {
     const { layout, pageCount, camera, viewport } = get();
-    if (layout !== 'a4') return;
+    if (layout === 'infinite') return;
     get().beginHistory();
     set({ pageCount: pageCount + 1, camera: pageCamera(pageCount, viewport.w, camera.zoom) });
   },

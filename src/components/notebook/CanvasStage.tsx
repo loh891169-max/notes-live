@@ -78,7 +78,7 @@ export function CanvasStage() {
   const [editing, setEditing] = useState<EditingText | null>(null);
   const { spaceDown, spaceActive } = useShortcuts();
   const isBlank = useEditor((s) => s.objects.length === 0);
-  const isA4 = useEditor((s) => s.layout === 'a4');
+  const isA4 = useEditor((s) => s.layout !== 'infinite');
   const paper = useEditor((s) => s.paper);
   const darkTheme = useTheme((s) => s.dark);
 
@@ -115,7 +115,7 @@ export function CanvasStage() {
       dpr: size.current.dpr,
       dark,
       paper: st.paper,
-      pages: st.layout === 'a4' ? st.pageCount : undefined,
+      pages: st.layout !== 'infinite' ? st.pageCount : undefined,
     };
     const selected = st.objects.filter((o) => st.selectedIds.includes(o.id));
     if (gesture.current?.kind === 'draw') {
@@ -169,7 +169,7 @@ export function CanvasStage() {
       st.setViewport(rect.width, rect.height);
       if (!st.cameraInitialized) {
         st.setCamera(
-          st.layout === 'a4' ? pageCamera(0, rect.width) : { x: rect.width / 2, y: rect.height / 2, zoom: 1 },
+          st.layout !== 'infinite' ? pageCamera(0, rect.width) : { x: rect.width / 2, y: rect.height / 2, zoom: 1 },
         );
       }
       schedule();
@@ -283,7 +283,7 @@ export function CanvasStage() {
     }
     const measured = measureText(text, ed.fontSize, ed.fontFamily);
     let { x, y } = ed;
-    if (st.layout === 'a4') {
+    if (st.layout !== 'infinite') {
       const offset = offsetOntoPage({ x, y, w: measured.w, h: measured.h }, st.pageCount);
       x += offset.x;
       y += offset.y;
@@ -481,7 +481,7 @@ export function CanvasStage() {
     const eraserRadius = st.eraserSize / 2 / st.camera.zoom;
 
     const creates = st.tool === 'pen' || st.tool === 'text' || st.tool === 'shape';
-    if (creates && st.layout === 'a4' && pageIndexAt(world, st.pageCount) === -1) return;
+    if (creates && st.layout !== 'infinite' && pageIndexAt(world, st.pageCount) === -1) return;
 
     switch (st.tool) {
       case 'select': {
@@ -794,7 +794,7 @@ export function CanvasStage() {
 /** On A4 notebooks, hold `p` inside the page that `start` is on. */
 function onStartPage(start: Vec, p: Vec): Vec {
   const { layout, pageCount } = useEditor.getState();
-  if (layout !== 'a4') return p;
+  if (layout === 'infinite') return p;
   const index = pageIndexAt(start, pageCount);
   return index === -1 ? p : clampToPage(p, index);
 }

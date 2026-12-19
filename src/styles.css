@@ -526,7 +526,7 @@ textarea:focus-visible {
   color: var(--ink-faint);
 }
 
-.field input {
+.field :is(input, select) {
   width: 100%;
   height: 42px;
   padding: 0 12px;
@@ -536,7 +536,7 @@ textarea:focus-visible {
   font-size: 14px;
 }
 
-.field input:not(.swatch):focus {
+.field :is(input:not(.swatch), select):focus {
   outline: none;
   border-color: var(--blue);
   box-shadow: 0 0 0 1px var(--blue);
@@ -1281,12 +1281,12 @@ textarea:focus-visible {
   }
 
   /* Safari zooms the whole page in on a field with smaller text. */
-  .field input,
+  .field :is(input, select),
   .notebook-title {
     font-size: 16px;
   }
 
-  .field input {
+  .field :is(input, select) {
     height: 44px;
   }
 }
@@ -1447,7 +1447,7 @@ textarea:focus-visible {
   box-shadow: 0 12px 30px -16px #000;
 }
 
-[data-theme='dark'] :is(.field input, .notebook-title:focus) {
+[data-theme='dark'] :is(.field input, .field select, .notebook-title:focus) {
   background: #1e1e1e;
   border-color: var(--field-line);
 }

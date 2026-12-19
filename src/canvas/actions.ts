@@ -22,7 +22,7 @@ export function zoomToFit() {
   const st = useEditor.getState();
   const { w, h } = st.viewport;
   if (!w || !h) return;
-  if (st.layout === 'a4') {
+  if (st.layout !== 'infinite') {
     // Fit the width of whichever page is in the middle of the screen.
     st.setCamera(pageCamera(visiblePage(), w));
     return;
@@ -76,7 +76,7 @@ export function duplicateSelected() {
 export function keepOnPage(objects: SceneObject[], dx: number, dy: number): Vec {
   const { layout, pageCount } = useEditor.getState();
   const b = boundsOfObjects(objects);
-  if (layout !== 'a4' || !b) return { x: dx, y: dy };
+  if (layout === 'infinite' || !b) return { x: dx, y: dy };
   const offset = offsetOntoPage({ ...b, x: b.x + dx, y: b.y + dy }, pageCount);
   return { x: dx + offset.x, y: dy + offset.y };
 }

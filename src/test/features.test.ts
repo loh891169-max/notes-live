@@ -90,7 +90,7 @@ describe('paper', () => {
 describe('buildPdf', () => {
   it('writes one page per image with correct xref offsets', () => {
     const jpeg = new Uint8Array([1, 2, 3]);
-    const text = new TextDecoder('latin1').decode(buildPdf([{ jpeg, w: 1, h: 1 }, { jpeg, w: 1, h: 1 }]));
+    const text = new TextDecoder('latin1').decode(buildPdf([{ jpeg, w: 1, h: 1 }, { jpeg, w: 1, h: 1 }], 595, 842));
     expect(text.startsWith('%PDF-1.4')).toBe(true);
     expect(text).toContain('/Count 2');
     const offsets = [...text.matchAll(/^(\d{10}) 00000 n /gm)].map((m) => Number(m[1]));

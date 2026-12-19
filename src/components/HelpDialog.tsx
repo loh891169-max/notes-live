@@ -7,7 +7,7 @@ import { Modal } from './Modal';
 function firstPageMiddle() {
   const { layout, camera } = useEditor.getState();
   const view = document.querySelector('.canvas-wrap')?.getBoundingClientRect();
-  return layout === 'a4' && view ? pageMiddleOnScreen(0, camera, view) : undefined;
+  return layout !== 'infinite' && view ? pageMiddleOnScreen(0, camera, view) : undefined;
 }
 
 const SHORTCUTS: Array<[string, string]> = [

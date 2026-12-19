@@ -1,10 +1,16 @@
-import type { Bounds, Camera, SceneObject, Vec } from '../db/types';
+import { PAGE_SIZES, type Bounds, type Camera, type Layout, type PageSize, type SceneObject, type Vec } from '../db/types';
 import { clamp, MIN_ZOOM, shiftObject } from './geometry';
 
-/** A4 at 96 dpi, so 100% zoom is roughly real size. Pages are stacked downwards. */
-export const PAGE_W = 794;
-export const PAGE_H = 1123;
+/** The open notebook's page size, at 96 dpi so 100% zoom is roughly real size. Pages are stacked downwards. */
+export let PAGE_W = PAGE_SIZES.a4.w;
+export let PAGE_H = PAGE_SIZES.a4.h;
 export const PAGE_GAP = 40;
+
+/** Only one notebook is open at a time, so its size is kept here rather than passed to every function. */
+export function setPageSize(layout: Layout): void {
+  // A layout from a backup or GitHub is not checked, so anything unknown is A4.
+  ({ w: PAGE_W, h: PAGE_H } = Object.hasOwn(PAGE_SIZES, layout) ? PAGE_SIZES[layout as PageSize] : PAGE_SIZES.a4);
+}
 
 export function pageRect(index: number): Bounds {
   return { x: 0, y: index * (PAGE_H + PAGE_GAP), w: PAGE_W, h: PAGE_H };

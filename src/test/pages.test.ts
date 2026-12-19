@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAGE_GAP, PAGE_H, PAGE_W, clampToPage, offsetOntoPage, pageIndexAt, pageMiddleOnScreen, pageRect } from '../canvas/pages';
+import { PAGE_GAP, PAGE_H, PAGE_W, clampToPage, offsetOntoPage, pageIndexAt, pageMiddleOnScreen, pageRect, setPageSize } from '../canvas/pages';
 
 describe('A4 pages', () => {
   it('centres on the part of the first page that is on screen', () => {
@@ -26,5 +26,14 @@ describe('A4 pages', () => {
     expect(offsetOntoPage({ x: 900, y: 10, w: 100, h: 50 }, 2)).toEqual({ x: PAGE_W - 1000, y: 0 });
     expect(offsetOntoPage({ x: 10, y: PAGE_H - 4, w: 100, h: 50 }, 2)).toEqual({ x: 0, y: pageRect(1).y - (PAGE_H - 4) });
     expect(offsetOntoPage({ x: 10, y: 10, w: 100, h: 50 }, 1)).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('setPageSize', () => {
+  it('sizes pages for the open notebook, and falls back to A4', () => {
+    setPageSize('slide');
+    expect(pageRect(1)).toEqual({ x: 0, y: 720 + PAGE_GAP, w: 1280, h: 720 });
+    setPageSize('nonsense' as never);
+    expect(pageRect(0)).toEqual({ x: 0, y: 0, w: 794, h: 1123 });
   });
 });

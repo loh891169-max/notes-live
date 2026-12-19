@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { exportNotebook, importNotebook } from '../lib/backup';
 import { deleteNotebook, listNotebooks, putNotebook } from '../db/db';
-import { defaultPattern, NOTEBOOK_COLORS, UNTITLED, type Layout, type NotebookRecord, type Paper } from '../db/types';
+import { defaultPattern, NOTEBOOK_COLORS, PAGE_SIZES, UNTITLED, type Layout, type NotebookRecord, type PageSize, type Paper } from '../db/types';
 import { clearDrafts, takeDrafts } from '../lib/drafts';
 import { newId } from '../lib/id';
 import { navigateToNotebook } from '../lib/router';
@@ -171,7 +171,7 @@ export function LibraryScreen() {
             </div>
             <h2>An empty shelf</h2>
             <p>
-              Draw and write on an endless canvas or on A4 pages. Your work is saved in this browser.
+              Draw and write on an endless canvas or on fixed-size pages. Your work is saved in this browser.
             </p>
             <button className="btn primary" onClick={() => setDialog({ kind: 'create' })}>
               <Icon name="plus" size={16} />
@@ -296,7 +296,7 @@ function NotebookCard({
           {notebook.title}
         </button>
         <span className="card-sub">
-          {notebook.layout === 'a4' ? 'A4 · ' : ''}
+          {notebook.layout && notebook.layout !== 'infinite' ? `${PAGE_SIZES[notebook.layout]?.name ?? 'Pages'} · ` : ''}
           {timeAgo(notebook.updatedAt)}
           {notebook.objectCount > 0 && ` · ${notebook.objectCount} item${notebook.objectCount === 1 ? '' : 's'}`}
         </span>
@@ -374,21 +374,37 @@ function NotebookDialog({
         <div className="field">
           <span>Layout</span>
           <div className="layouts">
-            {(['infinite', 'a4'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={`btn ${layout === value ? 'primary' : 'ghost'}`}
-                onClick={() => setLayout(value)}
-                aria-pressed={layout === value}
-              >
-                {value === 'infinite' ? 'Infinite canvas' : 'A4 pages'}
-              </button>
-            ))}
+            <button
+              type="button"
+              className={`btn ${layout === 'infinite' ? 'primary' : 'ghost'}`}
+              onClick={() => setLayout('infinite')}
+              aria-pressed={layout === 'infinite'}
+            >
+              Infinite canvas
+            </button>
+            <button
+              type="button"
+              className={`btn ${layout !== 'infinite' ? 'primary' : 'ghost'}`}
+              onClick={() => layout === 'infinite' && setLayout('a4')}
+              aria-pressed={layout !== 'infinite'}
+            >
+              Fixed size
+            </button>
+            {layout !== 'infinite' && (
+              <select aria-label="Page size" value={layout} onChange={(e) => setLayout(e.target.value as PageSize)}>
+                {Object.entries(PAGE_SIZES).map(([key, { name, w, h }]) => (
+                  <option key={key} value={key}>
+                    {name} ({w} × {h})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <p className="layout-hint">
-            {layout === 'a4' ? 'Fixed A4 pages; add more as you go.' : 'One endless page you can pan and zoom.'} This
-            can't be changed later.
+            {layout !== 'infinite'
+              ? `Fixed ${PAGE_SIZES[layout].name} pages; add more as you go.`
+              : 'One endless page you can pan and zoom.'}{' '}
+            This can't be changed later.
           </p>
         </div>
       )}

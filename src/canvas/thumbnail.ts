@@ -16,7 +16,7 @@ export function renderThumbnail(objects: SceneObject[], layout: Layout = 'infini
   if (!ctx) return '';
 
   // An A4 notebook previews its first page.
-  const bounds = layout === 'a4' ? pageRect(0) : boundsOfObjects(objects);
+  const bounds = layout !== 'infinite' ? pageRect(0) : boundsOfObjects(objects);
   let camera = { x: 0, y: 0, zoom: 1 };
   if (bounds) {
     const bw = Math.max(bounds.w, 40);
@@ -37,7 +37,7 @@ export function renderThumbnail(objects: SceneObject[], layout: Layout = 'infini
     showGrid: false,
     dark,
     paper,
-    pages: layout === 'a4' ? 1 : undefined,
+    pages: layout !== 'infinite' ? 1 : undefined,
   });
   return canvas.toDataURL('image/jpeg', 0.82);
 }

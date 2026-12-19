@@ -30,7 +30,7 @@ const draw = async (page: Page, y: number) => {
   await page.mouse.up();
 };
 
-for (const layout of ['Infinite canvas', 'A4 pages']) {
+for (const layout of ['Infinite canvas', 'Fixed size']) {
   test(`${layout}: lines cover more than dots, and plain has none`, async ({ page }) => {
     const seen: Record<string, number> = {};
     for (const pattern of ['Plain', 'Dot grid', 'Full grid']) {
@@ -45,7 +45,7 @@ for (const layout of ['Infinite canvas', 'A4 pages']) {
 }
 
 test('the page look survives an edit and a reload', async ({ page }) => {
-  await create(page, 'A4 pages', 'Full grid');
+  await create(page, 'Fixed size', 'Full grid');
   await page.getByLabel('Notebook title').fill('Renamed');
   await page.keyboard.press('Enter');
   await expect(page.locator('.save-status')).toContainText('Saved');
@@ -103,7 +103,7 @@ test('one stroke color can be changed everywhere, then undone', async ({ page })
 });
 
 test('the floating bars never cover each other', async ({ page }) => {
-  await create(page, 'A4 pages', 'Plain');
+  await create(page, 'Fixed size', 'Plain');
   await draw(page, 200);
   for (const width of [375, 834, 1120, 1194, 1366, 1500]) {
     await page.setViewportSize({ width, height: 834 });
@@ -115,4 +115,15 @@ test('the floating bars never cover each other', async ({ page }) => {
     expect(apart(tools, zoom), `undo is reachable at ${width}px`).toBe(true);
     expect(apart(tools, options), `options clear the toolbar at ${width}px`).toBe(true);
   }
+});
+
+test('a fixed size picked from the list is kept on the notebook', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /first notebook|^New notebook/ }).click();
+  await page.getByRole('button', { name: 'Fixed size' }).click();
+  await page.getByLabel('Page size').selectOption('square');
+  await page.getByRole('button', { name: 'Create notebook' }).click();
+  await page.waitForSelector('.canvas-hint');
+  await page.goBack();
+  await expect(page.locator('.card-sub')).toContainText('Square');
 });

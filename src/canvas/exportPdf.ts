@@ -29,5 +29,5 @@ export async function exportPdf(title: string, objects: SceneObject[], pageCount
     if (!blob) throw new Error('Could not render a page');
     pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), w: canvas.width, h: canvas.height });
   }
-  download(fileName(title, 'pdf'), buildPdf(pages) as BlobPart, 'application/pdf');
+  download(fileName(title, 'pdf'), buildPdf(pages, Math.round(PAGE_W * 0.75), Math.round(PAGE_H * 0.75)) as BlobPart, 'application/pdf');
 }

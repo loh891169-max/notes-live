@@ -11,7 +11,7 @@ export function TopBar({ onBack }: { onBack: () => void }) {
   const setTitle = useEditor((s) => s.setTitle);
   const color = useEditor((s) => s.notebookColor);
   const status = useEditor((s) => s.status);
-  const isA4 = useEditor((s) => s.layout === 'a4');
+  const isA4 = useEditor((s) => s.layout !== 'infinite');
   const before = useRef(title);
   const [help, setHelp] = useState(false);
   const [page, setPage] = useState(false);

@@ -1,4 +1,4 @@
-import { offsetOntoPage } from '../canvas/pages';
+import { offsetOntoPage, PAGE_H, PAGE_W } from '../canvas/pages';
 import { putAsset } from '../db/db';
 import type { ImageObject, Vec } from '../db/types';
 import { newId } from '../lib/id';
@@ -33,13 +33,14 @@ export async function insertImage(file: File, center: Vec): Promise<void> {
   } catch {
     return unreadable();
   }
-  // MAX_DIMENSION is smaller than an A4 page, so an image always fits on one.
-  const scale = Math.min(1, MAX_DIMENSION / Math.max(natural.w, natural.h));
+  // No bigger than a page, so an image always fits on one.
+  const max = st.layout === 'infinite' ? MAX_DIMENSION : Math.min(MAX_DIMENSION, PAGE_W, PAGE_H);
+  const scale = Math.min(1, max / Math.max(natural.w, natural.h));
   const w = Math.max(24, natural.w * scale);
   const h = Math.max(24, natural.h * scale);
   let x = center.x - w / 2;
   let y = center.y - h / 2;
-  if (st.layout === 'a4') {
+  if (st.layout !== 'infinite') {
     const offset = offsetOntoPage({ x, y, w, h }, st.pageCount);
     x += offset.x;
     y += offset.y;

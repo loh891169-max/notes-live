@@ -1,5 +1,5 @@
-/** A minimal PDF with one full-bleed JPEG on each A4 page (595 x 842 pt). */
-export function buildPdf(pages: Array<{ jpeg: Uint8Array; w: number; h: number }>): Uint8Array {
+/** A minimal PDF with one full-bleed JPEG on each page, every page `pw` x `ph` points. */
+export function buildPdf(pages: Array<{ jpeg: Uint8Array; w: number; h: number }>, pw: number, ph: number): Uint8Array {
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
   let length = 0;
@@ -26,9 +26,9 @@ export function buildPdf(pages: Array<{ jpeg: Uint8Array; w: number; h: number }
     const id = 3 + i * 3;
     object(
       id,
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /P ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /P ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`,
     );
-    const draw = 'q 595 0 0 842 0 0 cm /P Do Q';
+    const draw = `q ${pw} 0 0 ${ph} 0 0 cm /P Do Q`;
     object(id + 1, `<< /Length ${draw.length} >>`, draw);
     object(
       id + 2,
