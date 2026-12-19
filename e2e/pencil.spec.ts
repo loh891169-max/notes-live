@@ -155,20 +155,6 @@ test('quick pencil strokes after a palm are all kept', async ({ page }) => {
   expect(objects.every((o: any) => o.points[0].p !== undefined)).toBe(true);
 });
 
-test('moves over the page and its bars are kept from Scribble, but sliders still drag', async ({ page }) => {
-  const cancelled = (selector: string) =>
-    page.locator(selector).first().evaluate((el) => {
-      // Desktop WebKit cannot build a Touch; the listener only looks at the target.
-      const e = new Event('touchmove', { bubbles: true, cancelable: true });
-      el.dispatchEvent(e);
-      return e.defaultPrevented;
-    });
-  expect(await cancelled('.scene-canvas')).toBe(true);
-  expect(await cancelled('.toolbar .tool-btn')).toBe(true);
-  await set(page, { tool: 'eraser-object' });
-  expect(await cancelled('input[type=range]')).toBe(false);
-});
-
 test('the pencil erases right after it picks the eraser', async ({ page }) => {
   await play(page, stroke('pen', 1, 200, 200));
   await page.getByRole('button', { name: 'Eraser', exact: true }).evaluate((button) => {

@@ -180,19 +180,6 @@ export function CanvasStage() {
     return () => observer.disconnect();
   }, [schedule]);
 
-  // iPadOS can take pencil strokes for handwriting-to-text (Scribble) unless the move is cancelled.
-  // That includes the bars over the page: a pencil tap there starts handwriting that eats the next strokes.
-  useEffect(() => {
-    const area = canvasRef.current?.closest<HTMLElement>('.canvas-area');
-    if (!area) return;
-    const onTouchMove = (e: TouchEvent) => {
-      // Sliders still need to drag.
-      if (!(e.target as Element).closest('input')) e.preventDefault();
-    };
-    area.addEventListener('touchmove', onTouchMove, { passive: false });
-    return () => area.removeEventListener('touchmove', onTouchMove);
-  }, []);
-
   // Wheel: zoom with ctrl/cmd (trackpad pinch), pan otherwise.
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -607,8 +594,9 @@ export function CanvasStage() {
         const batch = native.getCoalescedEvents?.() ?? [];
         const events = batch.length ? batch : [native];
         const rect = canvasRef.current!.getBoundingClientRect();
-        const last = g.stroke.points[g.stroke.points.length - 1];
         for (const ev of events) {
+          // Compared with the newest point, so a burst of coalesced samples cannot pile up jitter.
+          const last = g.stroke.points[g.stroke.points.length - 1];
           const p = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
           const w = onStartPage(g.stroke.points[0], screenToWorld(p, st.camera));
           const point = inkPoint(w, e.pointerType, ev.pressure);

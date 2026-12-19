@@ -23,8 +23,7 @@ export interface RenderOptions {
   backdrop?: HTMLCanvasElement;
 }
 
-type Ink = { width: number; path: Path2D };
-const pathCache = new WeakMap<SceneObject, { count: number; ink: Ink[] }>();
+const pathCache = new WeakMap<SceneObject, { count: number; path: Path2D }>();
 
 const LIGHT = { paper: '#fdfcf8', desk: '#e4dfd3', edge: '#cfc9bc', grid: '#bdb6a6', select: '#3b7dd8', handle: '#ffffff' };
 const DARK = { paper: '#1e1e1e', desk: '#141414', edge: '#4a4a4a', grid: '#4d4d4d', select: '#8ea2c2', handle: '#262626' };
@@ -45,58 +44,78 @@ export function inkFor(color: string, dark: boolean): string {
   return dark && color === INK_COLORS[0] ? '#dadada' : color;
 }
 
-/** Pencil ink follows pressure, in small steps so neighbouring points can share a path. */
+/** Pencil ink follows pressure. */
 function inkWidth(stroke: StrokeObject, p: number | undefined): number {
   if (p === undefined) return stroke.width;
-  return Math.max(0.5, (stroke.width * Math.round((0.45 + p * 0.9) * 20)) / 20);
+  return Math.max(0.5, stroke.width * (0.45 + p * 0.9));
 }
 
-/** The stroke as smooth paths, one per run of equal width. */
-function inkPaths(stroke: StrokeObject): Ink[] {
+/**
+ * The stroke as one shape to fill: a disc at each sample of the smoothed line, joined by
+ * tapering quads. Filled once, so the width changes smoothly and no edge is drawn twice.
+ */
+function inkPath(stroke: StrokeObject): Path2D {
   // Strokes are mutated in place while drawing (points appended), so the cached
-  // paths are only valid for the point count they were built from.
+  // path is only valid for the point count it was built from.
   const cached = pathCache.get(stroke);
-  if (cached && cached.count === stroke.points.length) return cached.ink;
+  if (cached && cached.count === stroke.points.length) return cached.path;
   const pts = stroke.points;
-  const ink: Ink[] = [];
-  let { x, y } = pts[0];
-  if (pts.length === 1) {
-    const path = new Path2D();
-    path.moveTo(x, y);
-    path.lineTo(x + 0.01, y + 0.01);
-    ink.push({ width: inkWidth(stroke, pts[0].p), path });
-  }
+  const raw = pts.map((pt) => inkWidth(stroke, pt.p) / 2);
+  // Pencil pressure is noisy sample to sample: average a few neighbours so the edge stays smooth.
+  const radii = raw.map((_, i) => {
+    const near = raw.slice(Math.max(0, i - 3), i + 4);
+    return near.reduce((a, b) => a + b) / near.length;
+  });
+  const r = (i: number) => radii[i];
+  const path = new Path2D();
+  const disc = (x: number, y: number, rad: number) => {
+    path.moveTo(x + rad, y);
+    path.arc(x, y, rad, 0, Math.PI * 2);
+  };
+  let [x, y, rad] = [pts[0].x, pts[0].y, r(0)];
+  disc(x, y, rad);
   for (let i = 1; i < pts.length; i++) {
-    const width = inkWidth(stroke, pts[i].p);
-    let run = ink[ink.length - 1];
-    if (run?.width !== width) {
-      run = { width, path: new Path2D() };
-      run.path.moveTo(x, y);
-      ink.push(run);
-    }
+    // The curve runs from the last midpoint to the next, bending through point i.
     const last = i === pts.length - 1;
-    x = last ? pts[i].x : (pts[i].x + pts[i + 1].x) / 2;
-    y = last ? pts[i].y : (pts[i].y + pts[i + 1].y) / 2;
-    if (last) run.path.lineTo(x, y);
-    else run.path.quadraticCurveTo(pts[i].x, pts[i].y, x, y);
+    const [cx, cy] = [pts[i].x, pts[i].y];
+    const ex = last ? cx : (cx + pts[i + 1].x) / 2;
+    const ey = last ? cy : (cy + pts[i + 1].y) / 2;
+    const er = last ? r(i) : (r(i) + r(i + 1)) / 2;
+    const steps = Math.min(16, Math.max(1, Math.ceil((Math.hypot(cx - x, cy - y) + Math.hypot(ex - cx, ey - cy)) / 2)));
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const nx = (1 - t) ** 2 * x + 2 * (1 - t) * t * cx + t * t * ex;
+      const ny = (1 - t) ** 2 * y + 2 * (1 - t) * t * cy + t * t * ey;
+      const nr = rad + (er - rad) / (steps - s + 1);
+      const len = Math.hypot(nx - x, ny - y);
+      if (len > 0) {
+        // Wound the same way as arc(), so the nonzero fill joins them instead of cutting holes.
+        const [ux, uy] = [-(ny - y) / len, (nx - x) / len];
+        path.moveTo(x - ux * rad, y - uy * rad);
+        path.lineTo(nx - ux * nr, ny - uy * nr);
+        path.lineTo(nx + ux * nr, ny + uy * nr);
+        path.lineTo(x + ux * rad, y + uy * rad);
+        path.closePath();
+      }
+      disc(nx, ny, nr);
+      [x, y, rad] = [nx, ny, nr];
+    }
   }
-  pathCache.set(stroke, { count: pts.length, ink });
-  return ink;
+  pathCache.set(stroke, { count: pts.length, path });
+  return path;
 }
 
 function drawStroke(ctx: CanvasRenderingContext2D, stroke: StrokeObject) {
-  ctx.strokeStyle = inkFor(stroke.color, palette === DARK);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const { width, path } of inkPaths(stroke)) {
-    ctx.lineWidth = width;
-    ctx.stroke(path);
-  }
+  ctx.fillStyle = inkFor(stroke.color, palette === DARK);
+  ctx.fill(inkPath(stroke));
 }
 
 function drawShape(ctx: CanvasRenderingContext2D, shape: ShapeObject) {
   ctx.lineWidth = shape.strokeWidth;
   ctx.strokeStyle = inkFor(shape.stroke, palette === DARK);
+  // Was left set by pen strokes drawn before; set here now strokes are filled.
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   if (shape.shape === 'rect') {
     if (shape.fill !== 'none') {
       ctx.fillStyle = shape.fill;
