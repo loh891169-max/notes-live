@@ -209,9 +209,9 @@ function drawObject(ctx: CanvasRenderingContext2D, obj: SceneObject, onImageLoad
 
 /** Dots or lines over the part of `view` that is on `page`, or over all of it without one. */
 function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, view: Bounds, lines: boolean, page?: Bounds) {
+  // Fixed spacing on the paper, so zooming in only spreads the dots; far out, skip some so they don't merge.
   let step = 26;
-  while (step * camera.zoom < 18) step *= 2;
-  while (step * camera.zoom > 64) step /= 2;
+  while (step * camera.zoom < 10) step *= 2;
   const area = page ?? view;
   const left = Math.max(area.x, view.x);
   const top = Math.max(area.y, view.y);
@@ -231,10 +231,21 @@ function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, view: Bounds, l
     for (let y = startY; y < bottom; y += step) ctx.fillRect(sx(left), sy(y), sx(right) - sx(left), size);
     return;
   }
-  const dot = Math.max(1, Math.round(camera.zoom * 1.7));
+  const r = Math.max(0.75, camera.zoom * 0.85);
+  // Packed dots are tiny, so squares look the same, and there are thousands: circles took a whole frame.
+  const packed = step * camera.zoom < 24;
+  ctx.beginPath();
   for (let x = startX; x < right; x += step) {
-    for (let y = startY; y < bottom; y += step) ctx.fillRect(sx(x), sy(y), dot, dot);
+    for (let y = startY; y < bottom; y += step) {
+      if (packed) {
+        ctx.fillRect(sx(x) - r, sy(y) - r, 2 * r, 2 * r);
+      } else {
+        ctx.moveTo(sx(x) + r, sy(y));
+        ctx.arc(sx(x), sy(y), r, 0, Math.PI * 2);
+      }
+    }
   }
+  ctx.fill();
 }
 
 function drawSelection(ctx: CanvasRenderingContext2D, object: SceneObject, camera: Camera) {
