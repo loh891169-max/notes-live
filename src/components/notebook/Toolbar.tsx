@@ -29,6 +29,7 @@ export function Toolbar() {
   const [pos, setPos] = useState<{ x: number; y: number; vertical: boolean } | null>(null);
   const grab = useRef<{ dx: number; dy: number } | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
+  const wasVertical = useRef(false);
 
   function onGripDown(e: PointerEvent<HTMLDivElement>) {
     const r = barRef.current!.getBoundingClientRect();
@@ -56,8 +57,21 @@ export function Toolbar() {
     if (!pos || !bar) return;
     const m = 8;
     const area = bar.parentElement!;
-    const x = Math.max(m, Math.min(pos.x, area.clientWidth - bar.offsetWidth - m));
-    const y = Math.max(m, Math.min(pos.y, area.clientHeight - bar.offsetHeight - m));
+    let { x: px, y: py } = pos;
+    // On a flip the bar turns, so the grab point's place along the bar moves to the other axis.
+    if (pos.vertical !== wasVertical.current) {
+      wasVertical.current = pos.vertical;
+      if (grab.current) {
+        grab.current = {
+          dx: clamp(grab.current.dy, 0, bar.offsetWidth),
+          dy: clamp(grab.current.dx, 0, bar.offsetHeight),
+        };
+        px = pointer.current.x - grab.current.dx;
+        py = pointer.current.y - grab.current.dy;
+      }
+    }
+    const x = Math.max(m, Math.min(px, area.clientWidth - bar.offsetWidth - m));
+    const y = Math.max(m, Math.min(py, area.clientHeight - bar.offsetHeight - m));
     if (x === pos.x && y === pos.y) return;
     // Re-grab the bar where the pointer now is, so it follows at once instead of
     // waiting for the pointer to cover the distance the bar was pushed (e.g. after a flip).

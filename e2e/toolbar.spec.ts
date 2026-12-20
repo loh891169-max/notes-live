@@ -55,3 +55,32 @@ test('after flipping at the bottom corner the toolbar follows the pointer up at 
   await expect.poll(async () => pushed - (await bar.boundingBox())!.y).toBeGreaterThan(50);
   await page.mouse.up();
 });
+
+test('flipping back from upright keeps the toolbar under the pointer', async ({ page }) => {
+  // Tall enough that the upright bar is shorter than the area, like an iPad in portrait.
+  await page.setViewportSize({ width: 1024, height: 1366 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /first notebook|^New notebook/ }).click();
+  await page.getByRole('button', { name: 'Create notebook' }).click();
+  await page.waitForSelector('.canvas-hint');
+
+  const bar = page.locator('.toolbar');
+  const area = (await page.locator('.canvas-area').boundingBox())!;
+  const g = (await page.locator('.toolbar-grip').boundingBox())!;
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  // Upright at the bottom corner, so the bar is pushed up and grabbed far down its length.
+  await page.mouse.move(area.x + 10, area.y + area.height - 20, { steps: 8 });
+  await expect.poll(async () => (await bar.boundingBox())!.height > (await bar.boundingBox())!.width).toBe(true);
+
+  const px = area.x + area.width / 2;
+  const py = area.y + area.height / 2;
+  await page.mouse.move(px, py, { steps: 8 });
+  await expect.poll(async () => (await bar.boundingBox())!.width > (await bar.boundingBox())!.height).toBe(true);
+  const b = (await bar.boundingBox())!;
+  expect(px).toBeGreaterThanOrEqual(b.x);
+  expect(px).toBeLessThanOrEqual(b.x + b.width);
+  expect(py).toBeGreaterThanOrEqual(b.y);
+  expect(py).toBeLessThanOrEqual(b.y + b.height);
+  await page.mouse.up();
+});
