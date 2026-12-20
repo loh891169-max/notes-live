@@ -308,3 +308,46 @@ test('smoothing cuts the corner but the stroke still ends at the pencil', async 
   expect(smooth.points.at(-1).x).toBeCloseTo(sharp.points.at(-1).x);
   expect(smooth.points.at(-1).y - sharp.points.at(-1).y).toBeCloseTo(150 / (await editor(page)).camera.zoom);
 });
+
+test('holding the pencil still after a stroke snaps it to a line or a circle, and only then', async ({ page }) => {
+  await set(page, { smoothing: 0 });
+  const wavy = (x: number): Step => ['move', 'pen', 1, x, 200 + (x % 20 === 0 ? 2 : -2)];
+  const xs = Array.from({ length: 30 }, (_, i) => 100 + i * 10);
+  await play(page, [['down', 'pen', 1, 100, 200], ...xs.map(wavy), ['up', 'pen', 1, 390, 200], LATER]);
+  await play(page, [['down', 'pen', 1, 100, 200], ...xs.map(wavy), 700, ['up', 'pen', 1, 390, 200], LATER]);
+  const ring: Step[] = Array.from({ length: 60 }, (_, i) => {
+    const a = (i / 59) * Math.PI * 2;
+    return ['move', 'pen', 1, 300 + Math.cos(a) * (80 + (i % 3)), 400 + Math.sin(a) * 76];
+  });
+  await play(page, [['down', 'pen', 1, 381, 400], ...ring, 700, ['up', 'pen', 1, 380, 400], LATER]);
+
+  const [kept, line, circle] = (await editor(page)).objects;
+  expect(kept.points.length).toBeGreaterThan(2);
+  expect(line.points).toHaveLength(2);
+  const { x, y, w, h } = circle.bbox;
+  const r = circle.points.map((q: { x: number; y: number }) => Math.hypot(q.x - x - w / 2, q.y - y - h / 2));
+  expect(Math.max(...r) - Math.min(...r)).toBeLessThan(2);
+});
+
+test('a held square keeps sharp corners, and drawing on after a pause keeps all the ink', async ({ page }) => {
+  await set(page, { smoothing: 0, strokeWidth: 2.5, camera: { x: 0, y: 0, zoom: 1 } });
+  // Twenty moves along each side, with a little wobble.
+  const along = (pts: number[][]): Step[] =>
+    pts.slice(1).flatMap(([bx, by], i) => {
+      const [ax, ay] = pts[i];
+      return Array.from({ length: 20 }, (_, k): Step => ['move', 'pen', 1, ax + ((bx - ax) * (k + 1)) / 20 + (k % 2), ay + ((by - ay) * (k + 1)) / 20]);
+    });
+  const square = [[100, 100], [300, 102], [302, 300], [101, 298], [100, 104]];
+  await play(page, [['down', 'pen', 1, 100, 100], ...along(square), 700, ['up', 'pen', 1, 100, 104], LATER]);
+  const corners = (await editor(page)).objects[0].points as Array<{ x: number; y: number }>;
+  const reds = await page.evaluate((corners) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('.scene-canvas')!;
+    const scale = canvas.width / canvas.clientWidth;
+    return corners.map(({ x, y }) => canvas.getContext('2d')!.getImageData(x * scale, y * scale, 1, 1).data[0]);
+  }, corners);
+  expect(reds.filter((red) => red > 80)).toEqual([]);
+  // A pause at the corner of an L snaps its first leg to a line, then drawing on brings the L back.
+  const l = [[500, 100], [500, 300], [700, 300]];
+  await play(page, [['down', 'pen', 1, 500, 100], ...along(l.slice(0, 2)), 700, ...along(l.slice(1)), ['up', 'pen', 1, 700, 300], LATER]);
+  expect((await editor(page)).objects[1].bbox.w).toBeGreaterThan(190);
+});

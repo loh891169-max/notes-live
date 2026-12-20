@@ -80,7 +80,7 @@ function pointInBounds(p: Vec, b: Bounds): boolean {
   return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 }
 
-function distToSegmentSq(p: Vec, a: Vec, b: Vec): number {
+export function distToSegmentSq(p: Vec, a: Vec, b: Vec): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lengthSq = dx * dx + dy * dy;

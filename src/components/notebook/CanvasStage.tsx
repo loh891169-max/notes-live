@@ -31,6 +31,7 @@ import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt } from '../../canv
 import { keepOnPage } from '../../canvas/actions';
 import { onDark, renderScene } from '../../canvas/renderer';
 import { measureText, TEXT_FONT } from '../../canvas/text';
+import { recognizeShape } from '../../canvas/shapes';
 import { keepDraft } from '../../lib/drafts';
 import { newId } from '../../lib/id';
 import { insertImage } from '../../lib/insertImage';
@@ -41,10 +42,12 @@ import { useShortcuts } from './useShortcuts';
 const PALM_MS = 500;
 /** Up to PALM_MS after the pencil, one touch does nothing alone but a second finger makes a pinch. */
 const AFTER_PEN_MS = 100;
+/** Holding the pen this long at the end of a stroke snaps it to a clean shape. */
+const HOLD_MS = 500;
 
 type Gesture =
   | { kind: 'pan'; start: Vec; camera: Camera }
-  | { kind: 'draw'; stroke: StrokeObject; tip?: Vec }
+  | { kind: 'draw'; stroke: StrokeObject; tip?: Vec; raw?: StrokeObject }
   | { kind: 'shape'; shape: ShapeObject; start: Vec }
   | { kind: 'erase-object'; last: Vec; pushed: boolean }
   | { kind: 'erase-pixel'; last: Vec; pushed: boolean }
@@ -62,6 +65,8 @@ export function CanvasStage() {
   const draft = useRef<SceneObject | null>(null);
   const pointers = useRef(new Map<number, Vec & { type: string }>());
   const penAt = useRef(-Infinity);
+  /** Where the pen last came to rest while drawing, and the timer that snaps the stroke if it stays. */
+  const hold = useRef<{ at: Vec; timer: number }>({ at: { x: 0, y: 0 }, timer: 0 });
   /** A tool was picked since the pencil last touched the page, so its hovering is only it leaving. */
   const picked = useRef(false);
   /** Ignored touches that are still on the screen. */
@@ -535,7 +540,9 @@ export function CanvasStage() {
           bbox: { x: world.x, y: world.y, w: 0, h: 0 },
         };
         draft.current = stroke;
-        gesture.current = { kind: 'draw', stroke };
+        const g: Gesture = { kind: 'draw', stroke };
+        gesture.current = g;
+        holdStill(g, screen);
         schedule();
         return;
       }
@@ -571,6 +578,21 @@ export function CanvasStage() {
         erasePixelsAt([world], eraserRadius);
         return;
     }
+  }
+
+  function holdStill(g: Extract<Gesture, { kind: 'draw' }>, at: Vec) {
+    clearTimeout(hold.current.timer);
+    const timer = window.setTimeout(() => {
+      if (gesture.current !== g || g.raw) return;
+      const shape = recognizeShape(g.tip ? [...g.stroke.points, g.tip] : g.stroke.points);
+      if (!shape) return;
+      // A new object, because drawn ink is cached. The drawn one is kept in case the pen draws on.
+      g.raw = g.stroke;
+      g.stroke = { ...g.stroke, points: shape, bbox: boundsOfPoints(shape, g.stroke.width / 2 + 1) };
+      draft.current = g.stroke;
+      schedule();
+    }, HOLD_MS);
+    hold.current = { at, timer };
   }
 
   function onPointerMove(e: ReactPointerEvent<HTMLCanvasElement>) {
@@ -610,6 +632,16 @@ export function CanvasStage() {
         break;
       }
       case 'draw': {
+        const moved = Math.hypot(screen.x - hold.current.at.x, screen.y - hold.current.at.y);
+        if (g.raw) {
+          // The hold was only a pause: drawing on brings back the stroke as drawn.
+          if (moved < 12) break;
+          g.stroke = g.raw;
+          g.raw = undefined;
+          draft.current = g.stroke;
+        }
+        // A hand never holds perfectly still, so only a real move restarts the hold.
+        if (moved > 4) holdStill(g, screen);
         const native = e.nativeEvent;
         const batch = native.getCoalescedEvents?.() ?? [];
         const events = batch.length ? batch : [native];
@@ -730,10 +762,11 @@ export function CanvasStage() {
       if (g.kind === 'draw') {
         // The smoothed line trails the pen: finish it where the pen lifted.
         const end = g.stroke.points[g.stroke.points.length - 1];
-        if (g.tip && Math.hypot(g.tip.x - end.x, g.tip.y - end.y) > 0.4 / Math.max(1, st.camera.zoom)) {
+        if (!g.raw && g.tip && Math.hypot(g.tip.x - end.x, g.tip.y - end.y) > 0.4 / Math.max(1, st.camera.zoom)) {
           g.stroke.points.push({ ...end, ...g.tip });
         }
-        const simplified = simplifyPoints(g.stroke.points, 0.55 / Math.max(1, st.camera.zoom), g.stroke.width * 2);
+        // A snapped shape is clean already, and simplifying would drop its doubled corners.
+        const simplified = g.raw ? g.stroke.points : simplifyPoints(g.stroke.points, 0.55 / Math.max(1, st.camera.zoom), g.stroke.width * 2);
         if (simplified.length >= 2) {
           g.stroke.points = simplified;
           g.stroke.bbox = boundsOfPoints(simplified, g.stroke.width / 2 + 1);
