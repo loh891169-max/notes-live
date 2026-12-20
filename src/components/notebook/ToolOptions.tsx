@@ -8,6 +8,8 @@ const WIDTHS = [1.5, 2.5, 4.5, 8];
 const TEXT_SIZES: Array<[string, number]> = [['S', 16], ['M', 24], ['L', 40]];
 export const COLOR_NAMES = ['Black', 'Red', 'Blue', 'Green', 'Orange', 'Purple'];
 
+// Buttons here also act on pointerdown: iPadOS sends no click for a finger tap while the pencil is
+// down, and a click only comes after the finger lifts. Each sets a fixed value, so acting twice is harmless.
 export function ToolOptions() {
   const tool = useEditor((s) => s.tool);
   const paper = useEditor((s) => s.paper);
@@ -16,6 +18,8 @@ export function ToolOptions() {
   const setInkColor = useEditor((s) => s.setInkColor);
   const strokeWidth = useEditor((s) => s.strokeWidth);
   const setStrokeWidth = useEditor((s) => s.setStrokeWidth);
+  const smoothing = useEditor((s) => s.smoothing);
+  const setSmoothing = useEditor((s) => s.setSmoothing);
   const eraserSize = useEditor((s) => s.eraserSize);
   const setEraserSize = useEditor((s) => s.setEraserSize);
   const shapeKind = useEditor((s) => s.shapeKind);
@@ -55,6 +59,7 @@ export function ToolOptions() {
               <button
                 key={kind}
                 className={`mini-btn ${shapeKind === kind ? 'active' : ''}`}
+                onPointerDown={() => setShapeKind(kind)}
                 onClick={() => setShapeKind(kind)}
                 title={kind === 'rect' ? 'Rectangle' : kind === 'ellipse' ? 'Ellipse' : 'Arrow'}
                 aria-label={`${kind} shape`}
@@ -76,6 +81,7 @@ export function ToolOptions() {
                 key={color}
                 className={`color-dot ${inkColor === color ? 'active' : ''}`}
                 style={{ backgroundColor: inkFor(color, dark) }}
+                onPointerDown={() => setInkColor(color)}
                 onClick={() => setInkColor(color)}
                 aria-label={`${COLOR_NAMES[INK_COLORS.indexOf(color)]} ink`}
                 aria-pressed={inkColor === color}
@@ -89,6 +95,7 @@ export function ToolOptions() {
                 <button
                   key={size}
                   className={`mini-btn ${textSize === size ? 'active' : ''}`}
+                  onPointerDown={() => setTextSize(size)}
                   onClick={() => setTextSize(size)}
                   aria-label={`Text size ${size}`}
                   aria-pressed={textSize === size}
@@ -100,6 +107,7 @@ export function ToolOptions() {
               <button
                 key={width}
                 className={`width-btn ${strokeWidth === width ? 'active' : ''}`}
+                onPointerDown={() => setStrokeWidth(width)}
                 onClick={() => setStrokeWidth(width)}
                 aria-label={`Stroke width ${width}`}
                 aria-pressed={strokeWidth === width}
@@ -109,6 +117,22 @@ export function ToolOptions() {
               </button>
             ))}
           </div>
+          {isPen && (
+            <>
+              <span className="options-sep" />
+              <input
+                type="range"
+                min={0}
+                max={0.9}
+                step={0.1}
+                value={smoothing}
+                onChange={(e) => setSmoothing(Number(e.target.value))}
+                aria-label="Smoothing"
+                title="Smoothing"
+              />
+              <span className="option-value">{Math.round(smoothing * 100)}%</span>
+            </>
+          )}
         </>
       )}
 
@@ -119,6 +143,7 @@ export function ToolOptions() {
               <button
                 key={mode}
                 className={`btn ghost small ${tool === mode ? 'active' : ''}`}
+                onPointerDown={() => setTool(mode)}
                 onClick={() => setTool(mode)}
                 aria-pressed={tool === mode}
                 title={mode === 'eraser-object' ? 'Removes whole items (E)' : 'Rubs out parts of ink (X)'}

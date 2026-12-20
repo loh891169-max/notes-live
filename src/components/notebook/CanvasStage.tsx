@@ -44,7 +44,7 @@ const AFTER_PEN_MS = 100;
 
 type Gesture =
   | { kind: 'pan'; start: Vec; camera: Camera }
-  | { kind: 'draw'; stroke: StrokeObject }
+  | { kind: 'draw'; stroke: StrokeObject; tip?: Vec }
   | { kind: 'shape'; shape: ShapeObject; start: Vec }
   | { kind: 'erase-object'; last: Vec; pushed: boolean }
   | { kind: 'erase-pixel'; last: Vec; pushed: boolean }
@@ -598,7 +598,10 @@ export function CanvasStage() {
           // Compared with the newest point, so a burst of coalesced samples cannot pile up jitter.
           const last = g.stroke.points[g.stroke.points.length - 1];
           const p = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
-          const w = onStartPage(g.stroke.points[0], screenToWorld(p, st.camera));
+          const tip = onStartPage(g.stroke.points[0], screenToWorld(p, st.camera));
+          g.tip = tip;
+          // Stabilizer: move only part of the way to the pen, so hand jitter averages out.
+          const w = last ? { x: tip.x + (last.x - tip.x) * st.smoothing, y: tip.y + (last.y - tip.y) * st.smoothing } : tip;
           const point = inkPoint(w, e.pointerType, ev.pressure);
           if (last && Math.hypot(w.x - last.x, w.y - last.y) < 0.4 / Math.max(1, st.camera.zoom)) {
             // A dot is as thick as its hardest press. A new object, because drawn ink is cached.
@@ -705,6 +708,11 @@ export function CanvasStage() {
     const g = gesture.current;
     if (g) {
       if (g.kind === 'draw') {
+        // The smoothed line trails the pen: finish it where the pen lifted.
+        const end = g.stroke.points[g.stroke.points.length - 1];
+        if (g.tip && Math.hypot(g.tip.x - end.x, g.tip.y - end.y) > 0.4 / Math.max(1, st.camera.zoom)) {
+          g.stroke.points.push({ ...end, ...g.tip });
+        }
         const simplified = simplifyPoints(g.stroke.points, 0.55 / Math.max(1, st.camera.zoom), g.stroke.width * 2);
         if (simplified.length >= 2) {
           g.stroke.points = simplified;

@@ -24,8 +24,8 @@ const play = (page: Page, steps: Step[]) =>
 
 const editor = (page: Page) =>
   page.evaluate(() => {
-    const { objects, camera, touchDraw } = (window as any).editor.getState();
-    return { objects, camera, touchDraw };
+    const { objects, camera, touchDraw, tool } = (window as any).editor.getState();
+    return { objects, camera, touchDraw, tool };
   });
 
 const set = (page: Page, state: object) => page.evaluate((s) => (window as any).editor.setState(s), state);
@@ -166,6 +166,21 @@ test('the pencil erases right after it picks the eraser', async ({ page }) => {
   expect((await editor(page)).objects).toHaveLength(0);
 });
 
+test('a finger picks a tool while the pencil is down', async ({ page }) => {
+  await play(page, [['down', 'pen', 1, 200, 200], ['move', 'pen', 1, 240, 220]]);
+  // iPadOS sends no click while another touch is down, so only pointerdown reaches the button.
+  await page.getByRole('button', { name: 'Eraser', exact: true }).dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 2 });
+  expect((await editor(page)).tool).toBe('eraser-object');
+  await play(page, [['up', 'pen', 1, 240, 220], ['down', 'pen', 1, 200, 300]]);
+  for (const name of ['Pen', 'Red ink', 'Stroke width 2.5']) {
+    await page.getByRole('button', { name, exact: true }).dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 2 });
+  }
+  const { tool, inkColor, strokeWidth } = await page.evaluate(() => (window as any).editor.getState());
+  expect([tool, inkColor, strokeWidth]).toEqual(['pen', '#d64545', 2.5]);
+  await play(page, [['up', 'pen', 1, 200, 300]]);
+  expect((await editor(page)).objects).toHaveLength(1);
+});
+
 test('a finger line drawn on purpose stays when the pencil lands soon after', async ({ page }) => {
   await set(page, { touchDraw: true });
   await play(page, [
@@ -219,4 +234,16 @@ test('the rest of the page stays visible, and follows a zoom, while a stroke is 
   await play(page, []);
   expect(await pixel(600, 600)).toBeLessThan(80);
   expect(await pixel(300, 300)).toBeGreaterThan(200);
+});
+
+test('smoothing cuts the corner but the stroke still ends at the pencil', async ({ page }) => {
+  const corner = [['down', 'pen', 1, 200, 200], ['move', 'pen', 1, 300, 200], ['move', 'pen', 1, 300, 300], ['up', 'pen', 1, 300, 300]] as Step[];
+  await play(page, corner);
+  await set(page, { smoothing: 0.9 });
+  await play(page, corner.map((s) => (typeof s === 'number' ? s : [s[0], s[1], 2, s[3], s[4] + 150])) as Step[]);
+  const [sharp, smooth] = (await editor(page)).objects;
+  const xs = (o: any) => o.points.map((p: any) => p.x);
+  expect(Math.max(...xs(sharp))).toBeGreaterThan(Math.max(...xs(smooth).slice(0, -1)));
+  expect(smooth.points.at(-1).x).toBeCloseTo(sharp.points.at(-1).x);
+  expect(smooth.points.at(-1).y - sharp.points.at(-1).y).toBeCloseTo(150 / (await editor(page)).camera.zoom);
 });

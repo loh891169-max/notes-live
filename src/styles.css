@@ -44,6 +44,8 @@ textarea {
 
 button {
   cursor: pointer;
+  /* No double-tap zoom, so iPadOS does not hold back quick taps to see if a second one follows. */
+  touch-action: manipulation;
 }
 
 ::selection {

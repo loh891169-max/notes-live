@@ -109,6 +109,8 @@ export function Toolbar() {
           <button
             key={t.id}
             className={`tool-btn ${active ? 'active' : ''}`}
+            // iPadOS sends no click for a finger tap while the pencil is down, but it does send pointerdown.
+            onPointerDown={() => setTool(t.id)}
             onClick={() => setTool(t.id)}
             title={`${t.label} (${t.hint})`}
             aria-label={t.label}

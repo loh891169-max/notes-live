@@ -28,6 +28,8 @@ interface EditorStore {
   tool: Tool;
   inkColor: string;
   strokeWidth: number;
+  /** How far the pen lags behind to steady the line, 0 (off) to 0.9. */
+  smoothing: number;
   eraserSize: number;
   shapeKind: ShapeKind;
   textSize: number;
@@ -49,6 +51,7 @@ interface EditorStore {
   setTool: (tool: Tool) => void;
   setInkColor: (color: string) => void;
   setStrokeWidth: (width: number) => void;
+  setSmoothing: (smoothing: number) => void;
   setEraserSize: (size: number) => void;
   setShapeKind: (kind: ShapeKind) => void;
   setTextSize: (size: number) => void;
@@ -84,6 +87,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
   tool: 'pen',
   inkColor: '#1f1f1d',
   strokeWidth: 2.5,
+  smoothing: 0,
   eraserSize: 22,
   shapeKind: 'rect',
   textSize: 24,
@@ -147,6 +151,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
 
   setInkColor: (inkColor) => set({ inkColor }),
   setStrokeWidth: (strokeWidth) => set({ strokeWidth }),
+  setSmoothing: (smoothing) => set({ smoothing }),
   setEraserSize: (eraserSize) => set({ eraserSize }),
   setShapeKind: (shapeKind) => set({ shapeKind }),
   setTextSize: (textSize) => set({ textSize }),
@@ -208,6 +213,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
     tool: s.tool,
     inkColor: s.inkColor,
     strokeWidth: s.strokeWidth,
+    smoothing: s.smoothing,
     eraserSize: s.eraserSize,
     shapeKind: s.shapeKind,
     textSize: s.textSize,
