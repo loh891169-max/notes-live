@@ -37,6 +37,7 @@ body {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
@@ -536,6 +537,15 @@ textarea:focus-visible {
   border-radius: 10px;
   background: #fff;
   font-size: 14px;
+}
+
+.field select {
+  /* Safari draws its own glossy control otherwise. */
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
 }
 
 .field :is(input:not(.swatch), select):focus {
@@ -1450,7 +1460,7 @@ textarea:focus-visible {
 }
 
 [data-theme='dark'] :is(.field input, .field select, .notebook-title:focus) {
-  background: #1e1e1e;
+  background-color: #1e1e1e;
   border-color: var(--field-line);
 }
 
