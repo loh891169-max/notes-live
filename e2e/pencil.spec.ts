@@ -264,6 +264,39 @@ test('the rest of the page stays visible, and follows a zoom, while a stroke is 
   expect(await pixel(300, 300)).toBeGreaterThan(200);
 });
 
+test('curved ink, and a hairpin, have no gaps when zoomed in', async ({ page }) => {
+  await set(page, { camera: { x: 0, y: 0, zoom: 1 }, strokeWidth: 2.5 });
+  const path: number[][] = [];
+  for (let i = 0; i <= 90; i++) path.push([200 + 50 * Math.cos(Math.PI * (1 + i / 90)), 150 + 50 * Math.sin(Math.PI * (1 + i / 90)), 0.2 + i / 120]);
+  for (let i = 1; i <= 20; i++) path.push([250 + i / 4, 150 + i * 4, 0.95]);
+  for (let i = 1; i <= 20; i++) path.push([255 + i / 4, 230 - i * 4, 0.95]);
+  const [ex, ey] = path[path.length - 1];
+  await play(page, [...path.map(([x, y, p], i) => [i ? 'move' : 'down', 'pen', 1, x, y, p] as Step), ['up', 'pen', 1, ex, ey]]);
+  const camera = { x: 100 - 150 * 6, y: 30 - 100 * 6, zoom: 6 };
+  await set(page, { camera });
+  await play(page, []);
+  // The ink's middle line, at points along every piece of it, in screen pixels.
+  const pts = (await editor(page)).objects[0].points as Array<{ x: number; y: number }>;
+  const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const probes: number[][] = [];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [s, c, e] = [i === 1 ? pts[0] : mid(pts[i - 1], pts[i]), pts[i], mid(pts[i], pts[i + 1])];
+    for (const t of [0.1, 0.25, 0.5, 0.75, 0.9]) {
+      const x = (1 - t) ** 2 * s.x + 2 * (1 - t) * t * c.x + t * t * e.x;
+      const y = (1 - t) ** 2 * s.y + 2 * (1 - t) * t * c.y + t * t * e.y;
+      probes.push([x * camera.zoom + camera.x, y * camera.zoom + camera.y]);
+    }
+  }
+  const reds = await page.evaluate((probes) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('.scene-canvas')!;
+    const scale = canvas.width / canvas.clientWidth;
+    const ctx = canvas.getContext('2d')!;
+    return probes.map(([x, y]) => ctx.getImageData(x * scale, y * scale, 1, 1).data[0]);
+  }, probes);
+  expect(probes.length).toBeGreaterThan(20);
+  expect(reds.filter((red) => red > 80)).toEqual([]);
+});
+
 test('smoothing cuts the corner but the stroke still ends at the pencil', async ({ page }) => {
   const corner = [['down', 'pen', 1, 200, 200], ['move', 'pen', 1, 300, 200], ['move', 'pen', 1, 300, 300], ['up', 'pen', 1, 300, 300]] as Step[];
   await play(page, corner);

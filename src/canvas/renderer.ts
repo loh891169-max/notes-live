@@ -51,8 +51,9 @@ function inkWidth(stroke: StrokeObject, p: number | undefined): number {
 }
 
 /**
- * The stroke as one shape to fill: a disc at each sample of the smoothed line, joined by
- * tapering quads. Filled once, so the width changes smoothly and no edge is drawn twice.
+ * The stroke as one shape to fill: curved edges beside the smoothed line, so it stays smooth at
+ * any zoom, and short pieces rounded by discs at sharp turns. Filled once, so the width changes
+ * smoothly and no edge is drawn twice.
  */
 function inkPath(stroke: StrokeObject): Path2D {
   // Strokes are mutated in place while drawing (points appended), so the cached
@@ -81,7 +82,31 @@ function inkPath(stroke: StrokeObject): Path2D {
     const ex = last ? cx : (cx + pts[i + 1].x) / 2;
     const ey = last ? cy : (cy + pts[i + 1].y) / 2;
     const er = last ? r(i) : (r(i) + r(i + 1)) / 2;
-    const steps = Math.min(16, Math.max(1, Math.ceil((Math.hypot(cx - x, cy - y) + Math.hypot(ex - cx, ey - cy)) / 2)));
+    const [ax, ay, bx, by] = [cx - x, cy - y, ex - cx, ey - cy];
+    const [la, lb] = [Math.hypot(ax, ay), Math.hypot(bx, by)];
+    const cos = (ax * bx + ay * by) / (la * lb);
+    const sin = Math.abs(ax * by - ay * bx) / (la * lb);
+    // The tightest bend in this piece: ink wider than that would fold over on the inside.
+    const bend = (2 * Math.min(la, lb) ** 3 * ((1 + cos) / 2) ** 1.5) / (la * lb * sin);
+    if (cos > 0 && Math.max(rad, er) < bend * 0.8) {
+      // Both edges as curves beside the middle one, so the ink stays smooth at any zoom.
+      const [n0x, n0y, n1x, n1y] = [-ay / la, ax / la, -by / lb, bx / lb];
+      // An edge's control point is where its start and end tangents meet.
+      const k = (rad + er) / 2 / (1 + cos);
+      const [mx, my] = [(n0x + n1x) * k, (n0y + n1y) * k];
+      // Wound like the pieces below, so the nonzero fill joins them.
+      path.moveTo(x - n0x * rad, y - n0y * rad);
+      path.quadraticCurveTo(cx - mx, cy - my, ex - n1x * er, ey - n1y * er);
+      path.lineTo(ex + n1x * er, ey + n1y * er);
+      path.quadraticCurveTo(cx + mx, cy + my, x + n0x * rad, y + n0y * rad);
+      path.closePath();
+      // No disc: the next curved piece starts with the same direction and width.
+      [x, y, rad] = [ex, ey, er];
+      continue;
+    }
+    // Sharp turns, and the straight last piece: short straight pieces, rounded by a disc at each.
+    disc(x, y, rad);
+    const steps = Math.min(32, Math.max(1, Math.ceil((Math.hypot(cx - x, cy - y) + Math.hypot(ex - cx, ey - cy)) / 0.5)));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       const nx = (1 - t) ** 2 * x + 2 * (1 - t) * t * cx + t * t * ex;
