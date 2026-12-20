@@ -180,6 +180,26 @@ export function CanvasStage() {
     return () => observer.disconnect();
   }, [schedule]);
 
+  // iPadOS takes pencil touches the page leaves alone (Scribble handwriting, double tap), and the pencil's
+  // next touches then never reach the page, not even a touchstart. Pointer events still come when cancelled.
+  useEffect(() => {
+    const area = canvasRef.current?.closest<HTMLElement>('.canvas-area');
+    if (!area) return;
+    const onTouch = (e: TouchEvent) => {
+      const pen = Array.from(e.changedTouches).find((t) => (t as Touch & { touchType?: string }).touchType === 'stylus');
+      const target = e.target as Element;
+      // Sliders still drag, and handwriting into the text box is wanted.
+      if (!pen || target.closest('input, textarea')) return;
+      e.preventDefault();
+      // That also cancels the click, so the pencil presses buttons here.
+      const button = target.closest('button');
+      if (e.type === 'touchend' && button && document.elementFromPoint(pen.clientX, pen.clientY)?.closest('button') === button) button.click();
+    };
+    const types = ['touchstart', 'touchmove', 'touchend'] as const;
+    for (const type of types) area.addEventListener(type, onTouch, { passive: false });
+    return () => types.forEach((type) => area.removeEventListener(type, onTouch));
+  }, []);
+
   // Wheel: zoom with ctrl/cmd (trackpad pinch), pan otherwise.
   useEffect(() => {
     const canvas = canvasRef.current;

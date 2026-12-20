@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 type Step = number | [type: 'down' | 'move' | 'up', pointer: 'pen' | 'touch', id: number, x: number, y: number, pressure?: number];
 
@@ -29,6 +29,20 @@ const editor = (page: Page) =>
   });
 
 const set = (page: Page, state: object) => page.evaluate((s) => (window as any).editor.setState(s), state);
+
+/** Sends a made-up touch event to the middle of `target`, and says whether the page cancelled it. */
+const touch = (target: Locator, type: string, touchType: 'stylus' | 'direct') =>
+  target.evaluate(
+    (el, [type, touchType]) => {
+      const box = el.getBoundingClientRect();
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      const changedTouches = [{ touchType, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }];
+      Object.defineProperty(e, 'changedTouches', { value: changedTouches });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    },
+    [type, touchType],
+  );
 
 const stroke = (pointer: 'pen' | 'touch', id: number, x: number, y: number): Step[] => [
   ['down', pointer, id, x, y], ['move', pointer, id, x + 40, y + 20], ['move', pointer, id, x + 80, y], ['up', pointer, id, x + 80, y],
@@ -164,6 +178,20 @@ test('the pencil erases right after it picks the eraser', async ({ page }) => {
   });
   await play(page, [300, ...stroke('pen', 6, 190, 200)]);
   expect((await editor(page)).objects).toHaveLength(0);
+});
+
+test('the pencil keeps its touches from iPadOS and still presses buttons', async ({ page }) => {
+  const canvas = page.locator('.scene-canvas');
+  expect(await touch(canvas, 'touchstart', 'stylus')).toBe(true);
+  expect(await touch(canvas, 'touchmove', 'stylus')).toBe(true);
+  expect(await touch(canvas, 'touchstart', 'direct')).toBe(false);
+  expect(await touch(page.getByLabel('Smoothing'), 'touchstart', 'stylus')).toBe(false);
+  // Cancelling the touch stops Safari's click, so the tap has to press the button itself.
+  const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
+  const before = (await editor(page)).camera.zoom;
+  expect(await touch(zoomIn, 'touchstart', 'stylus')).toBe(true);
+  expect(await touch(zoomIn, 'touchend', 'stylus')).toBe(true);
+  expect((await editor(page)).camera.zoom).toBeGreaterThan(before);
 });
 
 test('a finger picks a tool while the pencil is down', async ({ page }) => {
