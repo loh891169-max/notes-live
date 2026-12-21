@@ -34,7 +34,7 @@ test('the toolbar drags, stands up at a side wall and lies down again in the mid
   await expect(page.getByRole('button', { name: 'Text', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('after flipping at the bottom corner the toolbar follows the pointer up at once', async ({ page }) => {
+test('after flipping at the bottom corner the toolbar follows the pointer up at once, at half speed', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /first notebook|^New notebook/ }).click();
   await page.getByRole('button', { name: 'Create notebook' }).click();
@@ -52,7 +52,7 @@ test('after flipping at the bottom corner the toolbar follows the pointer up at 
   const pushed = (await bar.boundingBox())!.y;
 
   await page.mouse.move(area.x + 10, bottom - 60, { steps: 6 });
-  await expect.poll(async () => pushed - (await bar.boundingBox())!.y).toBeGreaterThan(50);
+  await expect.poll(async () => pushed - (await bar.boundingBox())!.y).toBeGreaterThan(25);
   await page.mouse.up();
 });
 
@@ -82,5 +82,28 @@ test('flipping back from upright keeps the toolbar under the pointer', async ({ 
   expect(px).toBeLessThanOrEqual(b.x + b.width);
   expect(py).toBeGreaterThanOrEqual(b.y);
   expect(py).toBeLessThanOrEqual(b.y + b.height);
+  await page.mouse.up();
+});
+
+test('after flipping back at the right wall the grip catches up with the pointer', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /first notebook|^New notebook/ }).click();
+  await page.getByRole('button', { name: 'Create notebook' }).click();
+  await page.waitForSelector('.canvas-hint');
+
+  const grip = page.locator('.toolbar-grip');
+  const area = (await page.locator('.canvas-area').boundingBox())!;
+  const g = (await grip.boundingBox())!;
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  const py = area.y + 200;
+  await page.mouse.move(area.x + area.width - 20, py, { steps: 8 });
+  // Lies down again still near the wall, so the bar is pushed left of the pointer.
+  await page.mouse.move(area.x + area.width * 0.7, py, { steps: 4 });
+  const px = area.x + area.width * 0.3;
+  await page.mouse.move(px, py, { steps: 20 });
+  const b = (await grip.boundingBox())!;
+  expect(px).toBeGreaterThanOrEqual(b.x - 2);
+  expect(px).toBeLessThanOrEqual(b.x + b.width + 2);
   await page.mouse.up();
 });
