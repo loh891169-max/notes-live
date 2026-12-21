@@ -30,10 +30,16 @@ export function Toolbar() {
   const grab = useRef<{ dx: number; dy: number } | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const wasVertical = useRef(false);
+  // Where the grip was grabbed, as if the bar were lying down. Wall pushes move `grab`, not this.
+  const home = useRef({ dx: 0, dy: 0 });
 
   function onGripDown(e: PointerEvent<HTMLDivElement>) {
     const r = barRef.current!.getBoundingClientRect();
     grab.current = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    const { dx, dy } = grab.current;
+    home.current = wasVertical.current ? { dx: dy, dy: dx } : { dx, dy };
+    const area = barRef.current!.parentElement!.getBoundingClientRect();
+    pointer.current = { x: e.clientX - area.left, y: e.clientY - area.top };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
 
@@ -41,7 +47,15 @@ export function Toolbar() {
     if (!grab.current) return;
     const area = barRef.current!.parentElement!.getBoundingClientRect();
     const x = e.clientX - area.left;
+    const prev = pointer.current;
     pointer.current = { x, y: e.clientY - area.top };
+    // After a wall push the bar moves at half speed until the grip is back under the pointer.
+    const step = Math.hypot(x - prev.x, pointer.current.y - prev.y) / 2;
+    const h = wasVertical.current ? { dx: home.current.dy, dy: home.current.dx } : home.current;
+    grab.current = {
+      dx: grab.current.dx + clamp(h.dx - grab.current.dx, -step, step),
+      dy: grab.current.dy + clamp(h.dy - grab.current.dy, -step, step),
+    };
     // Stand the bar up once the pointer is in the outer band near the left or right wall.
     const edge = Math.max(80, area.width * 0.15);
     setPos({
@@ -58,14 +72,12 @@ export function Toolbar() {
     const m = 8;
     const area = bar.parentElement!;
     let { x: px, y: py } = pos;
-    // On a flip the bar turns, so the grab point's place along the bar moves to the other axis.
+    // On a flip, grab the turned bar at the grip spot again, dropping any drift from wall pushes.
     if (pos.vertical !== wasVertical.current) {
       wasVertical.current = pos.vertical;
       if (grab.current) {
-        grab.current = {
-          dx: clamp(grab.current.dy, 0, bar.offsetWidth),
-          dy: clamp(grab.current.dx, 0, bar.offsetHeight),
-        };
+        const { dx, dy } = home.current;
+        grab.current = pos.vertical ? { dx: dy, dy: dx } : { dx, dy };
         px = pointer.current.x - grab.current.dx;
         py = pointer.current.y - grab.current.dy;
       }
