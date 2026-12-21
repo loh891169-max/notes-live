@@ -27,7 +27,7 @@ import {
   worldToScreen,
   zoomAt,
 } from '../../canvas/geometry';
-import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt } from '../../canvas/pages';
+import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt, pageRect } from '../../canvas/pages';
 import { keepOnPage } from '../../canvas/actions';
 import { onDark, renderScene } from '../../canvas/renderer';
 import { measureText, TEXT_FONT } from '../../canvas/text';
@@ -85,6 +85,10 @@ export function CanvasStage() {
   const isBlank = useEditor((s) => s.objects.length === 0);
   const isA4 = useEditor((s) => s.layout !== 'infinite');
   const paper = useEditor((s) => s.paper);
+  // The hint sits on the middle of the first page; null when it is not shown, so panning a drawn page does not re-render.
+  const hintPage = (s: { objects: unknown[]; layout: string }) => s.objects.length === 0 && s.layout !== 'infinite';
+  const hintX = useEditor((s) => (hintPage(s) ? s.camera.x + (pageRect(0).x + pageRect(0).w / 2) * s.camera.zoom : null));
+  const hintY = useEditor((s) => (hintPage(s) ? s.camera.y + (pageRect(0).y + pageRect(0).h / 2) * s.camera.zoom : null));
   const darkTheme = useTheme((s) => s.dark);
 
   useEffect(() => useEditor.subscribe((s) => setToolState(s.tool)), []);
@@ -827,7 +831,13 @@ export function CanvasStage() {
       />
       <div ref={eraserCursorRef} className="eraser-cursor" />
       {isBlank && !editing && (
-        <p className="canvas-hint" style={{ backgroundColor: paper?.color }}>{isA4 ? 'Draw on the page.' : 'Draw anywhere.'} Press ? for shortcuts.</p>
+        <p
+          className="canvas-hint"
+          style={{
+            backgroundColor: paper?.color,
+            ...(hintX !== null && hintY !== null && { left: hintX, top: hintY, transform: 'translate(-50%, -50%)' }),
+          }}
+        >{isA4 ? 'Draw on the page.' : 'Draw anywhere.'} Press ? for shortcuts.</p>
       )}
       {editing && (
         <TextEditor
