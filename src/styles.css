@@ -1026,7 +1026,7 @@ textarea:focus-visible {
 
 .object-count {
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-faint);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -1035,6 +1035,7 @@ textarea:focus-visible {
 .zoom-sep {
   width: 1px;
   height: 18px;
+  margin: 0 4px;
   background: var(--line);
 }
 
@@ -1415,6 +1416,7 @@ textarea:focus-visible {
   gap: 4px;
   width: auto;
   padding: 0 8px;
+  font-size: 12px;
 }
 
 .head-actions {
