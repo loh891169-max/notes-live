@@ -243,9 +243,9 @@ function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, view: Bounds, l
   const right = Math.min(area.x + area.w, view.x + view.w);
   const bottom = Math.min(area.y + area.h, view.y + view.h);
   if (left >= right || top >= bottom) return;
-  // Each page starts its own grid, one step in from the edge.
-  const ox = page?.x ?? 0;
-  const oy = page?.y ?? 0;
+  // Each page centres its own grid, with margins of half a step to a step so no dots hug the edge.
+  const ox = page ? page.x + ((page.w % step) + step) / 2 : 0;
+  const oy = page ? page.y + ((page.h % step) + step) / 2 : 0;
   const startX = ox + (Math.floor((left - ox) / step) + 1) * step;
   const startY = oy + (Math.floor((top - oy) / step) + 1) * step;
   const sx = (x: number) => Math.round(x * camera.zoom + camera.x);
