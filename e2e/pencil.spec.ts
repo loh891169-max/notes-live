@@ -351,3 +351,18 @@ test('a held square keeps sharp corners, and drawing on after a pause keeps all 
   await play(page, [['down', 'pen', 1, 500, 100], ...along(l.slice(0, 2)), 700, ...along(l.slice(1)), ['up', 'pen', 1, 700, 300], LATER]);
   expect((await editor(page)).objects[1].bbox.w).toBeGreaterThan(190);
 });
+
+test('a held L-shaped outline snaps to six sharp corners', async ({ page }) => {
+  await set(page, { smoothing: 0, strokeWidth: 2.5, camera: { x: 0, y: 0, zoom: 1 } });
+  const outline = [[300, 150], [360, 152], [358, 300], [500, 303], [502, 380], [301, 378], [300, 156]];
+  const steps = outline.slice(1).flatMap(([bx, by], i) => {
+    const [ax, ay] = outline[i];
+    return Array.from({ length: 20 }, (_, k): Step => ['move', 'pen', 1, ax + ((bx - ax) * (k + 1)) / 20 + (k % 2), ay + ((by - ay) * (k + 1)) / 20]);
+  });
+  await play(page, [['down', 'pen', 1, 300, 150], ...steps, 700, ['up', 'pen', 1, 300, 156], LATER]);
+  const { points } = (await editor(page)).objects[0];
+  // Every corner is stored twice, to stay sharp.
+  expect(points).toHaveLength(12);
+  expect(new Set(points.map((q: { x: number }) => q.x)).size).toBe(3);
+  expect(new Set(points.map((q: { y: number }) => q.y)).size).toBe(3);
+});

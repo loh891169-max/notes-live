@@ -91,7 +91,7 @@ export function distToSegmentSq(p: Vec, a: Vec, b: Vec): number {
   return x * x + y * y;
 }
 
-function distToPolyline(p: Vec, path: Vec[]): number {
+export function distToPolyline(p: Vec, path: Vec[]): number {
   if (path.length === 0) return Infinity;
   if (path.length === 1) return Math.hypot(p.x - path[0].x, p.y - path[0].y);
   let best = Infinity;

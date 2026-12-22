@@ -111,3 +111,38 @@ describe('recognizeShape on shaky hands', () => {
       expect(recognizeShape(shaky(path([[0, 0], [120, 0], [60, 110], [0, 0]], 3, 0), 3, 3))).toBeNull();
     }));
 });
+
+describe('recognizeShape on right-angled outlines', () => {
+  const outlines: Record<string, [number, number][]> = {
+    L: [[0, 0], [60, 0], [60, 100], [140, 100], [140, 160], [0, 160]],
+    T: [[0, 0], [160, 0], [160, 50], [105, 50], [105, 160], [55, 160], [55, 50], [0, 50]],
+    U: [[0, 0], [45, 0], [45, 90], [115, 90], [115, 0], [160, 0], [160, 140], [0, 140]],
+    plus: [[55, 0], [105, 0], [105, 55], [160, 55], [160, 105], [105, 105], [105, 160], [55, 160], [55, 105], [0, 105], [0, 55], [55, 55]],
+    'notched rectangle': [[0, 0], [150, 0], [150, 40], [190, 40], [190, 150], [0, 150]],
+  };
+
+  it.each(Object.keys(outlines))('squares up a shaky %s from wherever it is started', (name) =>
+    eachShake(() => {
+      const corners = outlines[name];
+      const k = seed % corners.length;
+      const [a, b] = [corners[k], corners[(k + 1) % corners.length]];
+      // Starts and ends in the middle of a side.
+      const mid: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const out = recognizeShape(shaky(path([mid, ...corners.slice(k + 1), ...corners.slice(0, k + 1), mid], 3, 0), 2, 1.5))!;
+      expect(out).toHaveLength(corners.length * 2);
+      for (let i = 0; i < out.length; i += 2) expect(out[i].x === out[i + 1].x || out[i].y === out[i + 1].y).toBe(true);
+      for (const [x, y] of corners) expect(Math.min(...out.map((q) => Math.hypot(q.x - x, q.y - y)))).toBeLessThan(10);
+    }));
+
+  it('lines up the two tops of a U', () => {
+    const out = recognizeShape(path([[0, 0], [45, 0], [45, 90], [115, 90], [115, 6], [160, 6], [160, 140], [0, 140], [0, 0]]))!;
+    expect(new Set(out.map((q) => q.y)).size).toBe(3);
+  });
+
+  it('does not turn slopes and curves into steps', () =>
+    eachShake(() => {
+      expect(recognizeShape(shaky(path([[0, 0], [140, 140], [0, 140], [0, 0]], 3, 0), 2, 1.5))).toBeNull();
+      expect(recognizeShape(shaky(path([[0, 40], [80, 40], [80, 0], [150, 65], [80, 130], [80, 90], [0, 90], [0, 40]], 3, 0), 2, 1.5))).toBeNull();
+      expect(recognizeShape(shaky(loop(70, 0.25, 0, 3), 2, 1.5))).toBeNull();
+    }));
+});
