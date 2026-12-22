@@ -118,7 +118,8 @@ textarea:focus-visible {
   color: var(--ink-soft);
 }
 
-.icon-btn:hover {
+.icon-btn:hover,
+.icon-btn[aria-pressed='true'] {
   background: rgba(30, 29, 26, 0.07);
   color: var(--ink);
 }
@@ -851,6 +852,78 @@ textarea:focus-visible {
   margin: 5px 0;
 }
 
+.reference-window {
+  position: absolute;
+  /* Above the bars, so its header can always be reached. */
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 12px 30px -16px rgba(30, 29, 26, 0.42);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.reference-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0 6px 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: move;
+}
+
+.reference-head span {
+  margin-right: auto;
+}
+
+.reference-window img {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.reference-add {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.reference-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 32px;
+  height: 32px;
+  cursor: nwse-resize;
+}
+
+/* Light with a dark edge, to show on any picture. */
+.reference-resize::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 12px;
+  height: 12px;
+  border: solid #fff;
+  border-width: 0 3px 3px 0;
+  border-bottom-right-radius: 5px;
+  filter: drop-shadow(0 0 1px #000);
+}
+
 .tool-options {
   position: absolute;
   bottom: 78px;
@@ -1397,11 +1470,11 @@ textarea:focus-visible {
   background: #556687;
 }
 
-[data-theme='dark'] :is(.notebook-topbar, .toolbar, .tool-options, .zoom-controls, .modal, .card-actions) {
+[data-theme='dark'] :is(.notebook-topbar, .toolbar, .tool-options, .zoom-controls, .reference-window, .modal, .card-actions) {
   background: #262626;
 }
 
-[data-theme='dark'] :is(.toolbar, .tool-options, .zoom-controls, .modal) {
+[data-theme='dark'] :is(.toolbar, .tool-options, .zoom-controls, .reference-window, .modal) {
   border: 1px solid var(--line);
   box-shadow: 0 12px 30px -16px #000;
 }
@@ -1418,6 +1491,7 @@ textarea:focus-visible {
 [data-theme='dark'] :is(.btn.ghost, .icon-btn, .back-btn, .tool-btn:not(.active):not(:disabled), .zoom-btn, .zoom-value, .mini-btn):hover,
 [data-theme='dark'] .mini-btn.active,
 [data-theme='dark'] .tool-btn.on,
+[data-theme='dark'] .icon-btn[aria-pressed='true'],
 [data-theme='dark'] .notebook-title:hover {
   background: #333;
   color: var(--ink);

@@ -1,6 +1,6 @@
 import { offsetOntoPage, PAGE_H, PAGE_W } from '../canvas/pages';
 import { putAsset } from '../db/db';
-import type { ImageObject, Vec } from '../db/types';
+import type { AssetRecord, ImageObject, Vec } from '../db/types';
 import { newId } from '../lib/id';
 import { useEditor } from '../state/editor';
 
@@ -22,10 +22,14 @@ function loadDimensions(blob: Blob): Promise<{ w: number; h: number }> {
   });
 }
 
-export async function insertImage(file: File, center: Vec): Promise<void> {
+/** Stores a picture with the open notebook. Tells the user and returns nothing if that fails. */
+export async function storeImage(file: File, id: string): Promise<AssetRecord | undefined> {
   const st = useEditor.getState();
   if (!st.notebookId) return;
-  const unreadable = () => st.setNotice(`Could not add "${file.name}". Try a PNG, JPEG, GIF or WebP image.`);
+  const unreadable = () => {
+    st.setNotice(`Could not add "${file.name}". Try a PNG, JPEG, GIF or WebP image.`);
+    return undefined;
+  };
   if (!file.type.startsWith('image/')) return unreadable();
   let natural: { w: number; h: number };
   try {
@@ -33,6 +37,24 @@ export async function insertImage(file: File, center: Vec): Promise<void> {
   } catch {
     return unreadable();
   }
+  const asset: AssetRecord = { id, notebookId: st.notebookId, blob: file, mime: file.type, w: natural.w, h: natural.h };
+  try {
+    await putAsset(asset);
+  } catch (err) {
+    console.error('Could not store image', err);
+    // A notice, not the save status: the notebook itself has nothing unsaved.
+    const full = (err as Error).name === 'QuotaExceededError';
+    st.setNotice(`Could not store "${file.name}". ${full ? 'Storage is full: free up space, then try again.' : 'Try again.'}`);
+    return;
+  }
+  return asset;
+}
+
+export async function insertImage(file: File, center: Vec): Promise<void> {
+  const st = useEditor.getState();
+  const assetId = newId();
+  const natural = await storeImage(file, assetId);
+  if (!natural) return;
   // No bigger than a page, so an image always fits on one.
   const max = st.layout === 'infinite' ? MAX_DIMENSION : Math.min(MAX_DIMENSION, PAGE_W, PAGE_H);
   const scale = Math.min(1, max / Math.max(natural.w, natural.h));
@@ -44,21 +66,6 @@ export async function insertImage(file: File, center: Vec): Promise<void> {
     const offset = offsetOntoPage({ x, y, w, h }, st.pageCount);
     x += offset.x;
     y += offset.y;
-  }
-  const assetId = newId();
-  try {
-    await putAsset({
-      id: assetId,
-      notebookId: st.notebookId,
-      blob: file,
-      mime: file.type,
-      w: natural.w,
-      h: natural.h,
-    });
-  } catch (err) {
-    console.error('Could not store image', err);
-    st.setStatus((err as Error).name === 'QuotaExceededError' ? 'full' : 'error');
-    return;
   }
   const editor = useEditor.getState();
   // Left the notebook while the picture was loading.

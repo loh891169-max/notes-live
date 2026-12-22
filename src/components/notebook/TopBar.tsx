@@ -7,7 +7,13 @@ import { Icon } from '../Icon';
 import { ThemeToggle } from '../ThemeToggle';
 import { PageDialog } from './PageDialog';
 
-export function TopBar({ onBack }: { onBack: () => void }) {
+interface TopBarProps {
+  onBack: () => void;
+  reference: boolean;
+  onReference: () => void;
+}
+
+export function TopBar({ onBack, reference, onReference }: TopBarProps) {
   const title = useEditor((s) => s.title);
   const setTitle = useEditor((s) => s.setTitle);
   const color = useEditor((s) => s.notebookColor);
@@ -75,6 +81,9 @@ export function TopBar({ onBack }: { onBack: () => void }) {
           {busy ? 'Exporting…' : 'PDF'}
         </button>
       )}
+      <button className="icon-btn" onClick={onReference} aria-label="Reference picture" aria-pressed={reference} title="Reference picture">
+        <Icon name="reference" size={18} />
+      </button>
       <button className="icon-btn" onClick={() => setPage(true)} aria-label="Page and colors" title="Page and colors">
         <Icon name="palette" size={18} />
       </button>
