@@ -120,6 +120,28 @@ export function hitObject(obj: SceneObject, pt: Vec, tolerance: number): boolean
   return true;
 }
 
+/** Like hitObject, but an empty shape is only touched on its line, so erasing inside a box keeps the box. */
+export function eraserHits(obj: SceneObject, pt: Vec, radius: number): boolean {
+  if (!hitObject(obj, pt, radius)) return false;
+  if (obj.type !== 'shape' || obj.fill !== 'none') return true;
+  return distToPolyline(pt, outline(obj)) <= radius + obj.strokeWidth / 2;
+}
+
+function outline({ shape, x, y, w, h }: ShapeObject): Vec[] {
+  if (shape === 'arrow') return [{ x, y }, { x: x + w, y: y + h }];
+  if (shape === 'rect') return [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }, { x, y }];
+  return ellipsePoints(x + w / 2, y + h / 2, w / 2, h / 2);
+}
+
+/** Points around an ellipse, ending where they start. */
+export function ellipsePoints(cx: number, cy: number, rx: number, ry: number): Vec[] {
+  const steps = 64;
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const a = (i / steps) * Math.PI * 2;
+    return { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry };
+  });
+}
+
 /** Ramer–Douglas–Peucker. A change in pressure counts like a bend, scaled by `pressureScale`. */
 export function simplifyPoints<T extends Vec & { p?: number }>(points: T[], tolerance: number, pressureScale = 0): T[] {
   if (points.length <= 2 || tolerance <= 0) return points.slice();
@@ -148,7 +170,8 @@ export function simplifyPoints<T extends Vec & { p?: number }>(points: T[], tole
       stack.push([first, index], [index, last]);
     }
   }
-  return points.filter((_, i) => keep[i] === 1);
+  // A doubled point is a sharp corner of a snapped shape (see recognizeShape), so its copy stays too.
+  return points.filter((p, i) => keep[i] === 1 || (i > 0 && p.x === points[i - 1].x && p.y === points[i - 1].y));
 }
 
 /**

@@ -1,14 +1,14 @@
 import type { Paper, SceneObject } from '../db/types';
 import { download, fileName } from '../lib/download';
 import { buildPdf } from '../lib/pdf';
-import { loadImage } from './images';
+import { imageIds, loadImage } from './images';
 import { PAGE_H, PAGE_W, pageRect } from './pages';
 import { renderScene } from './renderer';
 
 const SCALE = 2;
 
 export async function exportPdf(title: string, objects: SceneObject[], pageCount: number, paper?: Paper): Promise<void> {
-  await Promise.all(objects.flatMap((o) => (o.type === 'image' ? [loadImage(o.assetId)] : [])));
+  await Promise.all([...imageIds(objects)].map(loadImage));
   const canvas = document.createElement('canvas');
   canvas.width = PAGE_W * SCALE;
   canvas.height = PAGE_H * SCALE;

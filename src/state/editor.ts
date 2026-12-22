@@ -56,7 +56,7 @@ interface EditorStore {
   setShapeKind: (kind: ShapeKind) => void;
   setTextSize: (size: number) => void;
   setTouchDraw: (on: boolean) => void;
-  setCamera: (camera: Camera, initialized?: boolean) => void;
+  setCamera: (camera: Camera) => void;
   setViewport: (w: number, h: number) => void;
   setSelection: (ids: string[]) => void;
   setStatus: (status: SaveStatus) => void;
@@ -156,7 +156,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
   setShapeKind: (shapeKind) => set({ shapeKind }),
   setTextSize: (textSize) => set({ textSize }),
   setTouchDraw: (touchDraw) => set({ touchDraw }),
-  setCamera: (camera, initialized = true) => set({ camera, cameraInitialized: initialized }),
+  setCamera: (camera) => set({ camera, cameraInitialized: true }),
   setViewport: (w, h) => set({ viewport: { w, h } }),
   setSelection: (selectedIds) => set({ selectedIds }),
   setStatus: (status) => set({ status }),

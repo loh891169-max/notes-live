@@ -34,7 +34,12 @@ function getDB(): Promise<IDBPDatabase<NotesDB>> {
         const assets = db.createObjectStore('assets', { keyPath: 'id' });
         assets.createIndex('by-notebook', 'notebookId');
       },
+      // iPadOS can drop the connection of an app left in the background: open a new one next time.
+      terminated() {
+        dbPromise = null;
+      },
     });
+    dbPromise.catch(() => (dbPromise = null));
   }
   return dbPromise;
 }
@@ -53,6 +58,17 @@ export async function getNotebook(id: string): Promise<NotebookRecord | undefine
 export async function putNotebook(record: NotebookRecord): Promise<void> {
   const db = await getDB();
   await db.put('notebooks', record);
+}
+
+/** Changes some fields of the stored record, whatever else was saved since it was read. Undefined if it is gone. */
+export async function updateNotebook(id: string, change: Partial<NotebookRecord>): Promise<NotebookRecord | undefined> {
+  const db = await getDB();
+  const tx = db.transaction('notebooks', 'readwrite');
+  const stored = await tx.store.get(id);
+  const updated = stored && { ...stored, ...change };
+  if (updated) await tx.store.put(updated);
+  await tx.done;
+  return updated;
 }
 
 export async function deleteNotebook(id: string): Promise<void> {
@@ -102,6 +118,12 @@ export async function putAsset(asset: AssetRecord): Promise<void> {
 export async function getAsset(id: string): Promise<AssetRecord | undefined> {
   const db = await getDB();
   return db.get('assets', id);
+}
+
+export async function deleteAssets(ids: string[]): Promise<void> {
+  const db = await getDB();
+  const tx = db.transaction('assets', 'readwrite');
+  await Promise.all([...ids.map((id) => tx.store.delete(id)), tx.done]);
 }
 
 /** Writes a whole notebook over any local copy, in one transaction. */

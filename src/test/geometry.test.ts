@@ -105,6 +105,12 @@ describe('splitStroke (pixel eraser)', () => {
     expect(pieces[1].points[0].x).toBeLessThan(60);
   });
 
+  it('keeps the sharp corners of a snapped square, which are doubled points', () => {
+    const corners = [[0, 0], [100, 0], [100, 0], [100, 100], [100, 100], [0, 100], [0, 100], [0, 0]];
+    const pieces = splitStroke(stroke(corners.map(([x, y]) => ({ x, y }))), [{ x: 50, y: 0 }], 4, makeId);
+    expect(pieces[1].points.slice(1).map((p) => [p.x, p.y])).toEqual(corners.slice(1));
+  });
+
   it('makes several cuts in one swipe', () => {
     const original = stroke(line(0, 100));
     const path = [

@@ -327,42 +327,6 @@ textarea:focus-visible {
   transform: none;
 }
 
-.new-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 180px;
-  aspect-ratio: 4 / 3;
-  border: 1.5px dashed var(--line-strong);
-  border-radius: 14px;
-  background: transparent;
-  color: var(--ink-faint);
-  font-size: 13px;
-  font-weight: 500;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.new-card:hover {
-  border-color: var(--ink-faint);
-  background: rgba(255, 255, 255, 0.5);
-  color: var(--ink-soft);
-}
-
-.new-card-plus {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 1px solid var(--line-strong);
-  background: rgba(255, 255, 255, 0.65);
-}
-
 .empty {
   max-width: 470px;
   margin: 64px auto 0;
@@ -887,21 +851,6 @@ textarea:focus-visible {
   margin: 5px 0;
 }
 
-.eraser-dot {
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  width: 6px;
-  height: 6px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  opacity: 0.75;
-}
-
-.eraser-dot.dashed {
-  border-style: dashed;
-}
-
 .tool-options {
   position: absolute;
   bottom: 78px;
@@ -1154,10 +1103,6 @@ textarea:focus-visible {
   .notebook-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     gap: 16px;
-  }
-
-  .new-card {
-    min-height: 0;
   }
 
   .notebook-topbar {
@@ -1476,11 +1421,6 @@ textarea:focus-visible {
 [data-theme='dark'] .notebook-title:hover {
   background: #333;
   color: var(--ink);
-}
-
-[data-theme='dark'] .new-card:hover,
-[data-theme='dark'] .new-card-plus {
-  background: #262626;
 }
 
 [data-theme='dark'] .swatch.selected {

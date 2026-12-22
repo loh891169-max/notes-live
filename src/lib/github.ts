@@ -18,7 +18,13 @@ const FOLDER = 'notebooks';
 const NAME = /^(.*)--([A-Za-z0-9-]{8,64})\.notes\.json$/;
 
 export function remotePath(title: string, id: string): string {
-  const safe = title.replace(/[\\/:*?"<>|#%\u0000-\u001f]+/g, ' ').trim().slice(0, 60) || 'notebook';
+  const safe =
+    title
+      .replace(/[\\/:*?"<>|#%\u0000-\u001f]+/g, ' ')
+      .trim()
+      .slice(0, 60)
+      // Half an emoji left by the cut cannot go in a URL.
+      .replace(/[\ud800-\udbff]$/, '') || 'notebook';
   return `${FOLDER}/${safe}--${id}.notes.json`;
 }
 

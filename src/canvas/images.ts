@@ -1,8 +1,14 @@
 import { getAsset } from '../db/db';
+import type { SceneObject } from '../db/types';
 
 const cache = new Map<string, HTMLImageElement>();
 const urls = new Map<string, string>();
 const pending = new Set<string>();
+
+/** The stored pictures these objects show, each once. */
+export function imageIds(objects: SceneObject[]): Set<string> {
+  return new Set(objects.flatMap((o) => (o.type === 'image' ? [o.assetId] : [])));
+}
 
 /**
  * Returns a loaded image, or null while it is loading. `onLoad` is called once

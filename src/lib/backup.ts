@@ -1,4 +1,5 @@
-import { getAsset, getNotebook, loadScene, putAsset, saveNotebook } from '../db/db';
+import { imageIds } from '../canvas/images';
+import { getAsset, getNotebook, loadScene, replaceNotebook } from '../db/db';
 import { PATTERNS, type AssetRecord, type NotebookRecord, type SceneData, type SceneObject } from '../db/types';
 import { download, fileName } from './download';
 import { newId } from './id';
@@ -16,6 +17,15 @@ const TYPES = ['stroke', 'text', 'shape', 'image'];
 const HEX = /^#[0-9a-f]{6}$/i;
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 
+const isPoint = (p?: { x: number; y: number }) => Number.isFinite(p?.x) && Number.isFinite(p?.y);
+
+/** Whether the canvas can draw it. One object it cannot draw would stop the whole page. */
+function isDrawable(o?: SceneObject): boolean {
+  if (!o || !TYPES.includes(o.type) || !isPoint(o.bbox) || !Number.isFinite(o.bbox.w) || !Number.isFinite(o.bbox.h)) return false;
+  if (o.type === 'stroke') return Array.isArray(o.points) && o.points.length > 0 && o.points.every(isPoint);
+  return o.type !== 'text' || typeof o.text === 'string';
+}
+
 /** Checks a file that came from outside and strips anything unsafe in it. */
 export function validateBackup(input: unknown): Backup {
   const data = input as Backup;
@@ -27,7 +37,7 @@ export function validateBackup(input: unknown): Backup {
     !ID.test(data.notebook.id) ||
     !Array.isArray(data.assets) ||
     !Array.isArray(objects) ||
-    !objects.every((o) => TYPES.includes(o?.type) && typeof o.bbox?.x === 'number')
+    !objects.every(isDrawable)
   ) {
     throw new Error('Not a Notes Live backup file');
   }
@@ -90,9 +100,8 @@ const toDataUrl = (blob: Blob) =>
 export async function buildBackup(id: string): Promise<Backup> {
   const [notebook, scene] = await Promise.all([getNotebook(id), loadScene(id)]);
   if (!notebook) throw new Error('Notebook not found');
-  const ids = new Set((scene?.objects ?? []).flatMap((o) => (o.type === 'image' ? [o.assetId] : [])));
   const assets: Backup['assets'] = [];
-  for (const assetId of ids) {
+  for (const assetId of imageIds(scene?.objects ?? [])) {
     const asset = await getAsset(assetId);
     if (!asset) continue;
     const url = await toDataUrl(asset.blob);
@@ -108,7 +117,6 @@ export async function exportNotebook(id: string): Promise<void> {
 
 export async function importNotebook(file: File): Promise<NotebookRecord> {
   const { notebook, scene, assets } = remapBackup(JSON.parse(await file.text()));
-  for (const a of assets) await putAsset(toAsset(a, notebook.id));
-  await saveNotebook(scene ?? emptyScene(notebook), notebook, 0);
+  await replaceNotebook(notebook, scene ?? emptyScene(notebook), assets.map((a) => toAsset(a, notebook.id)));
   return notebook;
 }

@@ -8,6 +8,10 @@ describe('notebook file names', () => {
     expect(parseRemote({ name, path, sha: 's' })).toMatchObject({ title: 'Maths -- week 1 2', id: 'abcd1234-ef' });
   });
 
+  it('never cuts an emoji in half, which could not go in a web address', () => {
+    expect(() => encodeURIComponent(remotePath(`${'a'.repeat(59)}😀`, 'abcd1234-ef'))).not.toThrow();
+  });
+
   it('ignores other files', () => {
     expect(parseRemote({ name: 'README.md', path: 'notebooks/README.md', sha: 's' })).toBeNull();
   });

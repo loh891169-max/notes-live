@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { useEditor } from '../../state/editor';
 import { deleteVisiblePage, resetZoom, zoomBy, zoomToFit } from '../../canvas/actions';
 import { Icon } from '../Icon';
@@ -9,11 +8,6 @@ export function ZoomControls() {
   const isA4 = useEditor((s) => s.layout !== 'infinite');
   const pageCount = useEditor((s) => s.pageCount);
   const addPage = useEditor((s) => s.addPage);
-  const ref = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (ref.current) ref.current.value = String(Math.round(zoom * 100));
-  }, [zoom]);
 
   return (
     <div className="zoom-controls">

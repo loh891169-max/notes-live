@@ -80,19 +80,19 @@ export async function listRemote(settings: GitHubSettings): Promise<Array<Remote
 export async function upload(settings: GitHubSettings, id: string, confirm: (q: string) => boolean): Promise<boolean> {
   await checkRepo(settings);
   const backup = await buildBackup(id);
-  const remote = (await listFiles(settings)).find((f) => f.id === id);
+  // More than one if removing the old name failed after a rename.
+  const remote = (await listFiles(settings)).filter((f) => f.id === id);
   if (
-    remote &&
-    remote.sha !== synced()[id]?.sha &&
+    remote.some((f) => f.sha !== synced()[id]?.sha) &&
     !confirm(`The GitHub copy of "${backup.notebook.title}" was changed by another device. Replace it with this one?`)
   ) {
     return false;
   }
   const path = remotePath(backup.notebook.title, id);
-  const sha = await writeFile(settings, path, JSON.stringify(backup), remote?.path === path ? remote.sha : undefined);
-  // Renamed since the last upload: drop the file under the old name.
-  if (remote && remote.path !== path) await removeFile(settings, remote.path, remote.sha);
+  const sha = await writeFile(settings, path, JSON.stringify(backup), remote.find((f) => f.path === path)?.sha);
   remember(id, sha, await contentHash(backup.notebook, backup.scene));
+  // Renamed since the last upload: drop the file under the old name.
+  for (const old of remote) if (old.path !== path) await removeFile(settings, old.path, old.sha);
   return true;
 }
 

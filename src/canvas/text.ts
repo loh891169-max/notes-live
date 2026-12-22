@@ -16,7 +16,7 @@ export const TEXT_FONT = "'Instrument Sans Variable', system-ui, sans-serif";
 
 export function measureText(text: string, fontSize: number, fontFamily = TEXT_FONT) {
   const c = ctx();
-  c.font = `${fontSize}px ${fontFamily}`;
+  c.font = fontFor(fontSize, fontFamily);
   const lines = text.split('\n');
   let width = 0;
   for (const line of lines) width = Math.max(width, c.measureText(line).width);

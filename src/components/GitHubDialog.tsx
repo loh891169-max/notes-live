@@ -114,7 +114,7 @@ export function GitHubDialog({ onClose, onReceived }: { onClose: () => void; onR
           {files?.length === 0 && <p className="layout-hint">Nothing uploaded yet.</p>}
           <ul className="remote-list">
             {files?.map((file) => (
-              <li key={file.id}>
+              <li key={file.path}>
                 <div>
                   <strong>{file.title}</strong>
                   <span>{STATUS[file.status]}</span>

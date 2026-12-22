@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { exportPdf } from '../../canvas/exportPdf';
 import { HelpDialog } from '../HelpDialog';
+import { isEnter } from '../../lib/keys';
 import { useEditor } from '../../state/editor';
 import { Icon } from '../Icon';
 import { ThemeToggle } from '../ThemeToggle';
@@ -59,7 +60,7 @@ export function TopBar({ onBack }: { onBack: () => void }) {
         onFocus={() => (before.current = title)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') setTitle(before.current);
-          if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
+          if (isEnter(e) || e.key === 'Escape') (e.target as HTMLInputElement).blur();
         }}
         maxLength={80}
         aria-label="Notebook title"

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { duplicateSelected, keepOnPage, resetZoom, zoomBy } from '../../canvas/actions';
+import { duplicateSelected, keepOnPage, resetZoom, selectedObjects, zoomBy } from '../../canvas/actions';
 import { shiftObject } from '../../canvas/geometry';
 import { useEditor } from '../../state/editor';
 
@@ -74,14 +74,17 @@ export function useShortcuts() {
         const step = (e.shiftKey ? 10 : 1) / st.camera.zoom;
         let dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
         let dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        ({ x: dx, y: dy } = keepOnPage(st.objects.filter((o) => st.selectedIds.includes(o.id)), dx, dy));
-        st.commitObjects(st.objects.map((o) => (st.selectedIds.includes(o.id) ? shiftObject(o, dx, dy) : o)));
+        const chosen = new Set(selectedObjects());
+        ({ x: dx, y: dy } = keepOnPage([...chosen], dx, dy));
+        st.commitObjects(st.objects.map((o) => (chosen.has(o) ? shiftObject(o, dx, dy) : o)));
         return;
       }
       if (e.key === 'Escape') {
         st.setSelection([]);
         return;
       }
+      // The browser's own, such as Ctrl+R to reload.
+      if (mod) return;
       switch (e.key.toLowerCase()) {
         case 'v':
           st.setTool('select');
@@ -96,7 +99,7 @@ export function useShortcuts() {
           window.dispatchEvent(new Event('show-help'));
           break;
         case 'n':
-          if (!mod && !e.repeat) st.addPage();
+          if (!e.repeat) st.addPage();
           break;
         case 't':
           st.setTool('text');

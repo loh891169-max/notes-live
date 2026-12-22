@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { exportNotebook, importNotebook } from '../lib/backup';
-import { deleteNotebook, listNotebooks, putNotebook } from '../db/db';
+import { deleteNotebook, listNotebooks, putNotebook, updateNotebook } from '../db/db';
 import { defaultPattern, NOTEBOOK_COLORS, PAGE_SIZES, UNTITLED, type Layout, type NotebookRecord, type PageSize, type Paper } from '../db/types';
 import { clearDrafts, takeDrafts } from '../lib/drafts';
 import { newId } from '../lib/id';
+import { isEnter } from '../lib/keys';
 import { navigateToNotebook } from '../lib/router';
 import { timeAgo } from '../lib/time';
 import { Icon } from './Icon';
@@ -72,6 +73,18 @@ export function LibraryScreen() {
     }
   }
 
+  /** Closes the dialog and says so if `work` fails, such as when storage is full. */
+  async function attempt(what: string, work: Promise<void>) {
+    setError(null);
+    try {
+      await work;
+    } catch (err) {
+      console.error(err);
+      setDialog(null);
+      setError(`Could not ${what}. Free up storage if it is full, then try again.`);
+    }
+  }
+
   async function createNotebook(title: string, color: string, layout: Layout, paper: Paper) {
     const record: NotebookRecord = {
       id: newId(),
@@ -88,9 +101,9 @@ export function LibraryScreen() {
   }
 
   async function renameNotebook(notebook: NotebookRecord, title: string, color: string) {
-    const updated = { ...notebook, title: title.trim() || UNTITLED, color, updatedAt: Date.now() };
-    await putNotebook(updated);
-    setNotebooks((items) => items?.map((n) => (n.id === updated.id ? updated : n)) ?? null);
+    const updated = await updateNotebook(notebook.id, { title: title.trim() || UNTITLED, color, updatedAt: Date.now() });
+    // Gone if another tab deleted it.
+    setNotebooks((items) => items?.flatMap((n) => (n.id === notebook.id ? (updated ?? []) : n)) ?? null);
     setDialog(null);
   }
 
@@ -190,12 +203,7 @@ export function LibraryScreen() {
                 onRename={() => setDialog({ kind: 'rename', notebook })}
                 onDelete={() => setDialog({ kind: 'delete', notebook })}
                 onUpload={() => void sendToGitHub(notebook)}
-                onExport={() =>
-                  void exportNotebook(notebook.id).catch((err) => {
-                    console.error(err);
-                    setError(`Could not export "${notebook.title}". Try again.`);
-                  })
-                }
+                onExport={() => void attempt(`export "${notebook.title}"`, exportNotebook(notebook.id))}
               />
             ))}
           </div>
@@ -221,7 +229,7 @@ export function LibraryScreen() {
           initialColor={NOTEBOOK_COLORS[notebooks?.length ? notebooks.length % NOTEBOOK_COLORS.length : 0]}
           onCancel={() => setDialog(null)}
           isNew
-          onSubmit={(title, color, layout, paper) => void createNotebook(title, color, layout, paper)}
+          onSubmit={(title, color, layout, paper) => void attempt('create the notebook', createNotebook(title, color, layout, paper))}
         />
       )}
 
@@ -232,7 +240,7 @@ export function LibraryScreen() {
           initialTitle={dialog.notebook.title}
           initialColor={dialog.notebook.color}
           onCancel={() => setDialog(null)}
-          onSubmit={(title, color) => void renameNotebook(dialog.notebook, title, color)}
+          onSubmit={(title, color) => void attempt('save the changes', renameNotebook(dialog.notebook, title, color))}
         />
       )}
 
@@ -245,7 +253,7 @@ export function LibraryScreen() {
               <button className="btn ghost" onClick={() => setDialog(null)}>
                 Cancel
               </button>
-              <button className="btn danger" onClick={() => void removeNotebook(dialog.notebook)}>
+              <button className="btn danger" onClick={() => void attempt('delete the notebook', removeNotebook(dialog.notebook))}>
                 Delete forever
               </button>
             </>
@@ -367,7 +375,7 @@ function NotebookDialog({
           placeholder={UNTITLED}
           maxLength={80}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && submit()}
+          onKeyDown={(e) => isEnter(e) && submit()}
         />
       </label>
       {isNew && (

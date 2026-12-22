@@ -3,6 +3,7 @@ import { useEditor } from '../../state/editor';
 import { useTheme } from '../../state/theme';
 import { inkFor, onDark } from '../../canvas/renderer';
 import { measureText, TEXT_LINE_HEIGHT } from '../../canvas/text';
+import { isEnter } from '../../lib/keys';
 
 export interface EditingText {
   id: string | null;
@@ -105,7 +106,7 @@ export function TextEditor({
           // Escape means done; an accidental press must not lose the text.
           e.preventDefault();
           finish(text);
-        } else if (e.key === 'Enter' && !e.shiftKey) {
+        } else if (isEnter(e) && !e.shiftKey) {
           e.preventDefault();
           finish(text);
         }

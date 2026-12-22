@@ -61,9 +61,15 @@ export function deleteVisiblePage() {
   useEditor.setState({ objects: removePage(st.objects, index), pageCount: st.pageCount - 1, selectedIds: [] });
 }
 
+export function selectedObjects(): SceneObject[] {
+  const { objects, selectedIds } = useEditor.getState();
+  const ids = new Set(selectedIds);
+  return objects.filter((o) => ids.has(o.id));
+}
+
 export function duplicateSelected() {
   const st = useEditor.getState();
-  const chosen = st.objects.filter((o) => st.selectedIds.includes(o.id));
+  const chosen = selectedObjects();
   if (chosen.length === 0) return;
   const step = 16 / st.camera.zoom;
   const { x: dx, y: dy } = keepOnPage(chosen, step, step);

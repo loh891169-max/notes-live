@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getNotebook, loadScene, saveCamera, saveNotebook } from '../../db/db';
+import { deleteAssets, getNotebook, loadScene, saveCamera, saveNotebook } from '../../db/db';
 import { hasChanges } from '../../db/rev';
 import { UNTITLED, type NotebookRecord } from '../../db/types';
 import { applyDrafts, clearDrafts, takeDrafts } from '../../lib/drafts';
@@ -8,7 +8,7 @@ import { requestPersistence } from '../../lib/sync';
 import { useEditor } from '../../state/editor';
 import { renderThumbnail } from '../../canvas/thumbnail';
 import { TEXT_FONT, withTextFont } from '../../canvas/text';
-import { resetImageCache } from '../../canvas/images';
+import { imageIds, resetImageCache } from '../../canvas/images';
 import { CanvasStage } from './CanvasStage';
 import { Toolbar } from './Toolbar';
 import { ToolOptions } from './ToolOptions';
@@ -117,11 +117,6 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     [write],
   );
 
-  const persistRef = useRef(persist);
-  useEffect(() => {
-    persistRef.current = persist;
-  }, [persist]);
-
   useEffect(() => {
     let alive = true;
     readyRef.current = false;
@@ -167,7 +162,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     // The canvas has placed the first camera by now; that is not a change to save.
     if (saved.current) saved.current = { ...saved.current, camera: useEditor.getState().camera };
     // Text put back from a draft.
-    if (hasChanges(useEditor.getState(), saved.current)) void persistRef.current();
+    if (hasChanges(useEditor.getState(), saved.current)) void persist();
     let timer: number | undefined;
     const unsubscribe = useEditor.subscribe((state, previous) => {
       if (!readyRef.current) return;
@@ -175,13 +170,14 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       const content =
         released ||
         (!state.interacting && state.objects !== previous.objects) ||
-        state.title !== previous.title ||
         state.pageCount !== previous.pageCount;
-      if (!content && (state.interacting || (state.camera === previous.camera && state.paper === previous.paper))) return;
+      const later = state.camera !== previous.camera || state.paper !== previous.paper || state.title !== previous.title;
+      if (!content && (state.interacting || !later)) return;
       window.clearTimeout(timer);
-      // Work is saved at once. Panning, zooming and the page look wait: a colour picker changes many times a second.
-      if (content) void persistRef.current();
-      else timer = window.setTimeout(() => void persistRef.current(), 600);
+      // Work is saved at once. Panning, zooming, the page look and the title wait: they change many times a second,
+      // and each save writes the whole notebook.
+      if (content) void persist();
+      else timer = window.setTimeout(() => void persist(), 600);
     });
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const { status } = useEditor.getState();
@@ -191,9 +187,9 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') void persistRef.current({ thumbnail: true });
+      if (document.visibilityState === 'hidden') void persist({ thumbnail: true });
     };
-    const onPageHide = () => void persistRef.current({ thumbnail: true });
+    const onPageHide = () => void persist({ thumbnail: true });
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onPageHide);
     return () => {
@@ -203,22 +199,23 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [phase]);
+  }, [phase, persist]);
 
   useEffect(() => {
     return () => {
-      if (readyRef.current) void persistRef.current({ thumbnail: true });
+      if (readyRef.current) void persist({ thumbnail: true });
       readyRef.current = false;
       resetImageCache();
     };
-  }, []);
+  }, [persist]);
 
   async function goBack() {
     // Not every browser moves focus to a tapped button.
     commitOpenText();
-    const ok = await persistRef.current({ thumbnail: true });
+    const ok = await persist({ thumbnail: true });
     if (!ok && !window.confirm('This notebook could not be saved. Leave and lose the unsaved changes?')) return;
-    if (!ok) clearDrafts(notebookId);
+    if (ok) await dropDeletedImages();
+    else clearDrafts(notebookId);
     readyRef.current = false;
     resetImageCache();
     useEditor.getState().closeNotebook();
@@ -259,6 +256,17 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       </div>
     </div>
   );
+}
+
+/**
+ * Frees the storage of pictures deleted since the notebook was opened: leaving ends the undo that could bring them back.
+ * shortcut: closing the app instead of going back leaves them stored until the notebook is deleted; clean up on opening if that adds up.
+ */
+async function dropDeletedImages() {
+  const { objects, past, future } = useEditor.getState();
+  const kept = imageIds(objects);
+  const gone = [...imageIds([...past, ...future].flatMap((s) => s.objects))].filter((id) => !kept.has(id));
+  if (gone.length) await deleteAssets(gone).catch((err) => console.error('Could not free deleted pictures', err));
 }
 
 /** The text editor keeps its text on blur. */

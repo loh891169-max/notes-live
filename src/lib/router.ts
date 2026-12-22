@@ -14,11 +14,7 @@ export function navigateToNotebook(id: string) {
 }
 
 export function navigateToLibrary() {
-  if (window.location.hash === '#/' || window.location.hash === '') {
-    window.location.hash = '#/';
-  } else {
-    window.location.hash = '#/';
-  }
+  window.location.hash = '#/';
 }
 
 export function useHashRoute(): string | null {

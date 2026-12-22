@@ -16,7 +16,6 @@ export type IconName =
   | 'back'
   | 'minus'
   | 'fit'
-  | 'more'
   | 'trash'
   | 'close'
   | 'check'
@@ -69,13 +68,6 @@ const paths: Record<IconName, React.ReactNode> = {
   back: <path d="M19 12H5m6-6l-6 6 6 6" />,
   minus: <path d="M5 12h14" />,
   fit: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
-  more: (
-    <>
-      <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
-      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
-      <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
-    </>
-  ),
   trash: <path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   check: <path d="M5 12.5l4.5 4.5L19 7" />,

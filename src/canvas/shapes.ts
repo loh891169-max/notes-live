@@ -1,5 +1,5 @@
 import type { StrokePoint, Vec } from '../db/types';
-import { boundsOfPoints, distToSegmentSq } from './geometry';
+import { boundsOfPoints, distToSegmentSq, ellipsePoints } from './geometry';
 
 /** How far, as a share of the shape's size, the drawn line may stray on average and still snap. */
 const TOLERANCE = 0.035;
@@ -66,11 +66,7 @@ export function recognizeShape(points: StrokePoint[]): StrokePoint[] | null {
     // Corners twice over: ink curves through the points between them, and would round the corners off.
     return [a, b, b, c, c, d, d, a].map(ink);
   }
-  const steps = 64;
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const a = (i / steps) * Math.PI * 2;
-    return ink({ x: cx + Math.cos(a) * hw, y: cy + Math.sin(a) * hh });
-  });
+  return ellipsePoints(cx, cy, hw, hh).map(ink);
 }
 
 function mean(points: Vec[], f: (p: Vec) => number): number {

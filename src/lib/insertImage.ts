@@ -60,6 +60,9 @@ export async function insertImage(file: File, center: Vec): Promise<void> {
     st.setStatus((err as Error).name === 'QuotaExceededError' ? 'full' : 'error');
     return;
   }
+  const editor = useEditor.getState();
+  // Left the notebook while the picture was loading.
+  if (editor.notebookId !== st.notebookId) return;
   const object: ImageObject = {
     id: newId(),
     type: 'image',
@@ -70,7 +73,6 @@ export async function insertImage(file: File, center: Vec): Promise<void> {
     assetId,
     bbox: { x, y, w, h },
   };
-  const editor = useEditor.getState();
   editor.addObject(object);
   editor.setTool('select');
   editor.setSelection([object.id]);

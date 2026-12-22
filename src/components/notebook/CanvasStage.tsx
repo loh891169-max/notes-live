@@ -13,8 +13,8 @@ import { useTheme } from '../../state/theme';
 import {
   boundsIntersect,
   boundsOfPoints,
+  eraserHits,
   expandBounds,
-  hitObject,
   hitTopmost,
   type Handle,
   makeShape,
@@ -28,7 +28,8 @@ import {
   zoomAt,
 } from '../../canvas/geometry';
 import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt, pageRect } from '../../canvas/pages';
-import { keepOnPage } from '../../canvas/actions';
+import { keepOnPage, selectedObjects } from '../../canvas/actions';
+import { getImage, imageIds } from '../../canvas/images';
 import { onDark, renderScene } from '../../canvas/renderer';
 import { measureText, TEXT_FONT } from '../../canvas/text';
 import { recognizeShape } from '../../canvas/shapes';
@@ -79,7 +80,7 @@ export function CanvasStage() {
   /** The finished page, kept while a stroke is drawn so each frame only adds that stroke. */
   const backdrop = useRef<{ canvas: HTMLCanvasElement; of: unknown[] } | null>(null);
 
-  const [tool, setToolState] = useState(() => useEditor.getState().tool);
+  const tool = useEditor((s) => s.tool);
   const [editing, setEditing] = useState<EditingText | null>(null);
   const { spaceDown, spaceActive } = useShortcuts();
   const isBlank = useEditor((s) => s.objects.length === 0);
@@ -91,7 +92,6 @@ export function CanvasStage() {
   const hintY = useEditor((s) => (hintPage(s) ? s.camera.y + (pageRect(0).y + pageRect(0).h / 2) * s.camera.zoom : null));
   const darkTheme = useTheme((s) => s.dark);
 
-  useEffect(() => useEditor.subscribe((s) => setToolState(s.tool)), []);
   // Picking a tool means the hand left the page, so the next touch is a finger.
   useEffect(
     () =>
@@ -126,7 +126,7 @@ export function CanvasStage() {
       paper: st.paper,
       pages: st.layout !== 'infinite' ? st.pageCount : undefined,
     };
-    const selected = st.objects.filter((o) => st.selectedIds.includes(o.id));
+    const selected = selectedObjects();
     if (gesture.current?.kind === 'draw') {
       const of = [st.objects, st.camera, st.selectedIds, st.pageCount, st.paper, dark, size.current];
       const kept = (backdrop.current ??= { canvas: document.createElement('canvas'), of: [] });
@@ -162,6 +162,11 @@ export function CanvasStage() {
 
   useEffect(() => useEditor.subscribe(() => schedule()), [schedule]);
   useEffect(() => useTheme.subscribe(() => schedule()), [schedule]);
+
+  // Also the pictures out of view: the preview in the library shows them all.
+  useEffect(() => {
+    for (const id of imageIds(useEditor.getState().objects)) getImage(id, schedule);
+  }, [schedule]);
 
   // Canvas sizing + initial camera placement.
   useEffect(() => {
@@ -366,7 +371,7 @@ export function CanvasStage() {
 
   const eraseObjectsAt = (pt: Vec, radius: number) => {
     const st = useEditor.getState();
-    const remaining = st.objects.filter((o) => !hitObject(o, pt, radius));
+    const remaining = st.objects.filter((o) => !eraserHits(o, pt, radius));
     if (remaining.length === st.objects.length) return;
     recordEraseOnce();
     st.setObjectsLive(remaining);
@@ -524,12 +529,8 @@ export function CanvasStage() {
           st.setSelection(ids);
           return;
         }
-        let ids = st.selectedIds;
-        if (!ids.includes(hit.id)) {
-          ids = [hit.id];
-          st.setSelection(ids);
-        }
-        const originals = st.objects.filter((o) => ids.includes(o.id));
+        if (!st.selectedIds.includes(hit.id)) st.setSelection([hit.id]);
+        const originals = selectedObjects();
         useEditor.setState({ interacting: true });
         gesture.current = { kind: 'move', start: world, originals, pushed: false };
         return;
@@ -771,13 +772,8 @@ export function CanvasStage() {
         }
         // A snapped shape is clean already, and simplifying would drop its doubled corners.
         const simplified = g.raw ? g.stroke.points : simplifyPoints(g.stroke.points, 0.55 / Math.max(1, st.camera.zoom), g.stroke.width * 2);
-        if (simplified.length >= 2) {
-          g.stroke.points = simplified;
-          g.stroke.bbox = boundsOfPoints(simplified, g.stroke.width / 2 + 1);
-          st.addObject(g.stroke);
-        } else if (simplified.length === 1) {
-          st.addObject(g.stroke);
-        }
+        // A new object, because drawn ink is cached.
+        st.addObject({ ...g.stroke, points: simplified, bbox: boundsOfPoints(simplified, g.stroke.width / 2 + 1) });
         draft.current = null;
       } else if (g.kind === 'shape') {
         const minSize = 3;

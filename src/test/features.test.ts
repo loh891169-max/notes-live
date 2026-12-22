@@ -49,6 +49,16 @@ describe('remapBackup', () => {
     expect(() => remapBackup({ format: 'else' })).toThrow();
     expect(() => remapBackup(null)).toThrow();
   });
+
+  it('rejects damaged objects, which would stop the page from drawing', () => {
+    const bbox = { x: 0, y: 0, w: 1, h: 1 };
+    const load = (object: unknown) => () => remapBackup({ ...backup, scene: { ...backup.scene, objects: [object] } });
+    expect(load({ id: 's', type: 'stroke', points: [{ x: 0, y: 0 }], bbox })).not.toThrow();
+    expect(load({ id: 's', type: 'stroke', points: [], bbox })).toThrow();
+    expect(load({ id: 's', type: 'stroke', points: [null], bbox })).toThrow();
+    expect(load({ id: 's', type: 'stroke', points: [{ x: 0, y: 0 }], bbox: { x: 0 } })).toThrow();
+    expect(load({ id: 't', type: 'text', bbox })).toThrow();
+  });
 });
 
 describe('recolorStrokes', () => {
