@@ -377,3 +377,32 @@ test('a held L-shaped outline snaps to six sharp corners', async ({ page }) => {
   expect(new Set(points.map((q: { x: number }) => q.x)).size).toBe(3);
   expect(new Set(points.map((q: { y: number }) => q.y)).size).toBe(3);
 });
+
+test('a finger whose lift was missed does not turn the next one into a pinch', async ({ page }) => {
+  await set(page, { tool: 'pen', touchDraw: false });
+  const send = (type: string, id: number, x: number, y: number, isPrimary: boolean) =>
+    page.evaluate(
+      ([type, pointerId, x, y, isPrimary]) => {
+        const canvas = document.querySelector('.scene-canvas')!;
+        const box = canvas.getBoundingClientRect();
+        const init = { pointerType: 'touch', pointerId, isPrimary, clientX: box.x + x, clientY: box.y + y, bubbles: true, cancelable: true };
+        canvas.dispatchEvent(new PointerEvent(`pointer${type}`, init));
+      },
+      [type, id, x, y, isPrimary] as const,
+    );
+  // Two fingers land and only one lift arrives.
+  await send('down', 1, 300, 300, true);
+  await send('down', 2, 400, 300, false);
+  await send('up', 2, 400, 300, false);
+
+  const before = (await editor(page)).camera;
+  await send('down', 3, 600, 400, true);
+  await send('move', 3, 700, 450, true);
+  expect((await editor(page)).camera).toEqual({ x: before.x + 100, y: before.y + 50, zoom: before.zoom });
+
+  // That lift is missed too. A pinch to twice the distance still zooms to twice the size.
+  await send('down', 4, 500, 400, true);
+  await send('down', 5, 600, 400, false);
+  await send('move', 5, 700, 400, false);
+  expect((await editor(page)).camera.zoom).toBeCloseTo(before.zoom * 2);
+});

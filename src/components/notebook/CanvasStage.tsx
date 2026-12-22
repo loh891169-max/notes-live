@@ -429,10 +429,18 @@ export function CanvasStage() {
     e.preventDefault();
     // Palm rejection: ignore touches while the pencil is down or has just been near,
     // and any that join an ignored one still resting on the screen...
+    if (e.pointerType === 'touch' && e.isPrimary) {
+      // Primary means no other touch is down, so a lift was missed. A finger still counted would make this one a pinch.
+      palms.current.clear();
+      for (const [id, p] of pointers.current) {
+        if (p.type !== 'touch') continue;
+        pointers.current.delete(id);
+        gesture.current = pinch.current = draft.current = null;
+        useEditor.setState({ interacting: false });
+      }
+    }
     const held = Array.from(pointers.current.values());
     if (e.pointerType === 'touch') {
-      // Primary means no other touch is down, so a lift was missed.
-      if (e.isPrimary) palms.current.clear();
       if (palms.current.size || held.some((p) => p.type === 'pen') || e.timeStamp - penAt.current < AFTER_PEN_MS) {
         palms.current.add(e.pointerId);
         return;
