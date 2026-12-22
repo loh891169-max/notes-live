@@ -104,6 +104,12 @@ describe('recognizeShape on shaky hands', () => {
   it('squares a square with bowed sides, jitter and an open corner', () =>
     eachShake(() => expect(recognizeShape(shaky(path([[0, 0], [120, 6], [116, 124], [-4, 118], [4, 10]], 3, 0), 4, 3))).toHaveLength(8)));
 
+  it('tells a long thin rectangle from a long thin oval', () =>
+    eachShake(() => {
+      expect(recognizeShape(shaky(path([[0, 0], [240, 0], [240, 40], [0, 40], [0, 3]], 3, 0), 3, 2))).toHaveLength(8);
+      expect(recognizeShape(shaky(oval(120, 20, 0), 2, 1.5))).toHaveLength(65);
+    }));
+
   it('leaves strokes alone once they wiggle too much', () =>
     eachShake(() => {
       expect(recognizeShape(shaky(path([[0, 0], [300, 0]], 3, 0), 30, 4))).toBeNull();

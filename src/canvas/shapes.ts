@@ -49,7 +49,8 @@ export function recognizeShape(points: StrokePoint[]): StrokePoint[] | null {
   let hh = (at(ys, 0.95) - at(ys, 0.05)) / 2;
   if (Math.max(hw, hh) / Math.max(1e-6, Math.min(hw, hh)) < EVEN) hw = hh = (hw + hh) / 2;
 
-  const toEllipse = mean(points, (q) => Math.abs(Math.hypot((q.x - cx) / hw, (q.y - cy) / hh) - 1) * Math.min(hw, hh));
+  const ellipse = ellipsePoints(cx, cy, hw, hh);
+  const toEllipse = mean(points, (q) => distToPolyline(q, ellipse));
   const toRect = mean(points, (q) => {
     const dx = Math.abs(q.x - cx) - hw;
     const dy = Math.abs(q.y - cy) - hh;
@@ -71,7 +72,7 @@ export function recognizeShape(points: StrokePoint[]): StrokePoint[] | null {
       { x: cx - hw, y: cy + hh },
     ]).map(ink);
   }
-  return ellipsePoints(cx, cy, hw, hh).map(ink);
+  return ellipse.map(ink);
 }
 
 function mean(points: Vec[], f: (p: Vec) => number): number {
