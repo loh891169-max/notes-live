@@ -209,6 +209,17 @@ test('a finger picks a tool while the pencil is down', async ({ page }) => {
   expect((await editor(page)).objects).toHaveLength(1);
 });
 
+test('picking another tool while dragging a selection box leaves nothing selected', async ({ page }) => {
+  await play(page, stroke('pen', 1, 200, 200));
+  await set(page, { tool: 'select' });
+  const selected = () => page.evaluate(() => (window as any).editor.getState().selectedIds.length);
+  await play(page, [['down', 'pen', 1, 150, 150], ['move', 'pen', 1, 300, 250]]);
+  expect(await selected()).toBe(1);
+  await page.getByRole('button', { name: 'Pen', exact: true }).dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 2 });
+  await play(page, [['move', 'pen', 1, 320, 270], ['up', 'pen', 1, 320, 270]]);
+  expect(await selected()).toBe(0);
+});
+
 test('a finger line drawn on purpose stays when the pencil lands soon after', async ({ page }) => {
   await set(page, { touchDraw: true });
   await play(page, [

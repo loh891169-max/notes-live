@@ -732,6 +732,8 @@ export function CanvasStage() {
       }
       case 'marquee': {
         g.end = world;
+        // Another tool was picked mid-drag, which cleared the selection: leave it cleared.
+        if (st.tool !== 'select') break;
         const box = normalizeBounds(g.start.x, g.start.y, world.x, world.y);
         const inside = st.objects.filter((o) => boundsIntersect(o.bbox, box)).map((o) => o.id);
         st.setSelection([...new Set([...g.keep, ...inside])]);
