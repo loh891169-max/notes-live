@@ -73,6 +73,8 @@ export interface Camera {
   x: number;
   y: number;
   zoom: number;
+  /** Only on a stored camera: the canvas size it was made for, to fit it to another screen. */
+  view?: { w: number; h: number };
 }
 
 export interface SceneData {

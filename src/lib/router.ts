@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
-function readRoute(): string | null {
+/** The open notebook's id, or null in the library. */
+export function readRoute(): string | null {
   const hash = window.location.hash;
   if (hash.startsWith('#/n/')) {
     const id = decodeURIComponent(hash.slice(4));

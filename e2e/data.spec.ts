@@ -297,3 +297,50 @@ test('notebooks from before objects had their own store open, and a save writes 
   }, ID);
   expect(left).toBe(0);
 });
+
+test('a rename in another tab survives drawing here, and shows here', async ({ page }) => {
+  await store(page);
+  await open(page);
+  await page.evaluate(async (id) => (await import('/src/db/db.ts' as string)).updateNotebook(id, { title: 'Renamed', color: '#6f8f72' }), ID);
+  await set(page, { tool: 'pen' });
+  const stored = () => page.evaluate(async (id) => (await import('/src/db/db.ts' as string)).getNotebook(id), ID);
+  for (const count of [1, 2]) {
+    await drag(page, 200, 100 * count, 400, 100 * count);
+    await expect.poll(stored).toMatchObject({ title: 'Renamed', color: '#6f8f72', objectCount: count });
+  }
+  await expect(page.getByLabel('Notebook title')).toHaveValue('Renamed');
+  // A title typed here still wins.
+  await page.getByLabel('Notebook title').fill('Typed here');
+  await expect.poll(stored).toMatchObject({ title: 'Typed here' });
+});
+
+test('swiping back asks before losing work that could not be saved', async ({ page }) => {
+  await store(page);
+  await open(page);
+  await set(page, { tool: 'pen' });
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    (window as any).freeSpace = () => (IDBObjectStore.prototype.put = put);
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await drag(page, 200, 200, 400, 300);
+  await expect.poll(async () => (await state(page)).status).toBe('full');
+  let asked = 0;
+  page.on('dialog', (dialog) => {
+    asked++;
+    void dialog.dismiss();
+  });
+  await page.evaluate(() => history.back());
+  await expect.poll(() => asked).toBe(1);
+  await expect(page).toHaveURL(new RegExp(ID));
+  expect((await state(page)).count).toBe(1);
+  // Once there is room again, the next stroke saves both.
+  await page.evaluate(() => (window as any).freeSpace());
+  await drag(page, 200, 400, 400, 500);
+  await expect.poll(async () => (await state(page)).status).toBe('saved');
+  await page.evaluate(() => history.back());
+  await page.waitForSelector('.notebook-card');
+  expect(asked).toBe(1);
+});

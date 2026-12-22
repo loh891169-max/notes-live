@@ -134,14 +134,24 @@ export async function loadScene(notebookId: string): Promise<SceneData | undefin
 }
 
 /**
- * Writes scene and notebook together if the stored revision is still `base`. Returns the new one.
+ * Writes scene and notebook together if the stored revision is still `base`. Returns the new one, and the record as written.
  * `stored` is the objects this tab last read or wrote, which that revision holds: only what differs is written.
+ * `last` is the record this tab last read or wrote.
  */
-export async function saveNotebook(scene: SceneData, record: NotebookRecord, base: number, stored?: SceneObject[]): Promise<number> {
+export async function saveNotebook(
+  scene: SceneData,
+  record: NotebookRecord,
+  base: number,
+  stored?: SceneObject[],
+  last?: NotebookRecord | null,
+): Promise<{ rev: number; record: NotebookRecord }> {
   const db = await getDB();
   const tx = db.transaction(['scenes', 'objects', 'notebooks'], 'readwrite');
   const before = await tx.objectStore('scenes').get(scene.notebookId);
   const rev = nextRev(before, base);
+  // The library can edit the cover in another tab without a new revision: keep that, unless the title was changed here.
+  const now = await tx.objectStore('notebooks').get(record.id);
+  if (now) record = { ...record, color: now.color, title: record.title === last?.title ? now.title : record.title };
   const { objects, ...rest } = scene;
   await Promise.all([
     ...writeObjects(tx.objectStore('objects'), scene.notebookId, objects, before?.order && stored),
@@ -149,7 +159,7 @@ export async function saveNotebook(scene: SceneData, record: NotebookRecord, bas
     tx.objectStore('notebooks').put(record),
     tx.done,
   ]);
-  return rev;
+  return { rev, record };
 }
 
 /** Stores where the user was looking. Keeps the revision, so other tabs can go on saving. */

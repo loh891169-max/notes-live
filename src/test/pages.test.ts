@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { PAGE_GAP, PAGE_H, PAGE_W, clampToPage, offsetOntoPage, pageIndexAt, pageMiddleOnScreen, pageRect, setPageSize } from '../canvas/pages';
+import { PAGE_GAP, PAGE_H, PAGE_W, clampToPage, offsetOntoPage, pageIndexAt, pageCamera, pageMiddleOnScreen, pageRect, refitCamera, setPageSize } from '../canvas/pages';
 
 describe('A4 pages', () => {
+  it('stays whole and centred when the screen turns or is shared', () => {
+    const [wide, tall, slim] = [{ w: 1194, h: 778 }, { w: 834, h: 1138 }, { w: 320, h: 1138 }];
+    for (const to of [tall, slim]) {
+      const cam = refitCamera(pageCamera(0, wide.w), wide, to, false);
+      expect(cam.zoom).toBeCloseTo(pageCamera(0, to.w).zoom);
+      expect(cam.x).toBeCloseTo(pageCamera(0, to.w).x);
+      expect(cam.y).toBeCloseTo(76);
+    }
+    // Zoomed to fill the wide screen: still whole on the tall one.
+    const filled = refitCamera(pageCamera(0, wide.w, 1.45), wide, tall, false);
+    expect(filled.x).toBeGreaterThanOrEqual(0);
+    expect(filled.x + PAGE_W * filled.zoom).toBeLessThanOrEqual(tall.w);
+    // Without pages the middle stays, at the same zoom.
+    expect(refitCamera({ x: 597, y: 389, zoom: 2 }, wide, slim, true)).toEqual({ x: 160, y: 569, zoom: 2 });
+  });
+
   it('centres on the part of the first page that is on screen', () => {
     const view = { left: 0, top: 50, right: 1000, bottom: 750 }; // canvas below a 50px top bar
     // Whole page fits at half zoom: its own middle.

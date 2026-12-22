@@ -3,7 +3,7 @@ import { deleteAssets, getNotebook, loadScene, saveCamera, saveNotebook } from '
 import { hasChanges } from '../../db/rev';
 import { UNTITLED, type NotebookRecord, type SceneObject } from '../../db/types';
 import { applyDrafts, clearDrafts, takeDrafts } from '../../lib/drafts';
-import { navigateToLibrary } from '../../lib/router';
+import { navigateToLibrary, navigateToNotebook, readRoute } from '../../lib/router';
 import { requestPersistence } from '../../lib/sync';
 import { useEditor } from '../../state/editor';
 import { renderThumbnail } from '../../canvas/thumbnail';
@@ -18,6 +18,8 @@ import { ReferenceWindow } from './ReferenceWindow';
 import { Icon } from '../Icon';
 
 type Phase = 'loading' | 'ready' | 'missing';
+
+const LEAVE_UNSAVED = 'This notebook could not be saved. Leave and lose the unsaved changes?';
 
 export function NotebookScreen({ notebookId }: { notebookId: string }) {
   const [phase, setPhase] = useState<Phase>('loading');
@@ -45,6 +47,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     const content = newThumbnail || hasChanges(st, saved.current);
     if (!content && st.camera === saved.current?.camera) return true;
     st.setStatus('saving');
+    const camera = { ...st.camera, view: st.viewport };
     const now = Date.now();
     let thumbnail = notebookRef.current?.thumbnail;
     let thumbnailDark = notebookRef.current?.thumbnailDark;
@@ -70,24 +73,31 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       layout: st.layout,
       paper: st.paper,
     };
+    let title = st.title;
     try {
       if (content) {
-        revRef.current = await saveNotebook(
-          { notebookId: st.notebookId, objects: st.objects, camera: st.camera, updatedAt: now, pageCount: st.pageCount },
+        const written = await saveNotebook(
+          { notebookId: st.notebookId, objects: st.objects, camera, updatedAt: now, pageCount: st.pageCount },
           record,
           revRef.current,
           storedRef.current,
+          notebookRef.current,
         );
+        revRef.current = written.rev;
         storedRef.current = st.objects;
-        notebookRef.current = record;
+        notebookRef.current = written.record;
+        if (written.record.title !== record.title) title = written.record.title;
         // Text added while this was saving still needs its draft.
         if (useEditor.getState().objects === st.objects) clearDrafts(st.notebookId);
         // This change is not on GitHub yet.
         requestPersistence(true).catch(() => undefined);
       } else {
-        await saveCamera(st.notebookId, st.camera, revRef.current);
+        await saveCamera(st.notebookId, camera, revRef.current);
       }
-      saved.current = st;
+      saved.current = { ...st, title };
+      // Renamed in another tab: show that name, unless this one was edited meanwhile.
+      const open = useEditor.getState();
+      if (title !== st.title && open.notebookId === st.notebookId && open.title === st.title) open.setTitle(title);
       if (newThumbnail) thumbnailOf.current = { objects: st.objects, paper: st.paper };
       st.markSaved();
       return true;
@@ -192,6 +202,15 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       commitOpenText();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
+    // Swiping back skips goBack, so it asks here. Capture, to run before the router leaves.
+    const onHashChange = (e: HashChangeEvent) => {
+      const { status } = useEditor.getState();
+      if (!readyRef.current || readRoute() === notebookId || !['error', 'full', 'conflict'].includes(status)) return;
+      if (window.confirm(LEAVE_UNSAVED)) return;
+      e.stopImmediatePropagation();
+      navigateToNotebook(notebookId);
+    };
+    window.addEventListener('hashchange', onHashChange, true);
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') void persist({ thumbnail: true });
     };
@@ -204,8 +223,9 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('hashchange', onHashChange, true);
     };
-  }, [phase, persist]);
+  }, [phase, persist, notebookId]);
 
   useEffect(() => {
     return () => {
@@ -219,7 +239,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
     // Not every browser moves focus to a tapped button.
     commitOpenText();
     const ok = await persist({ thumbnail: true });
-    if (!ok && !window.confirm('This notebook could not be saved. Leave and lose the unsaved changes?')) return;
+    if (!ok && !window.confirm(LEAVE_UNSAVED)) return;
     if (ok) await dropDeletedImages();
     else clearDrafts(notebookId);
     readyRef.current = false;

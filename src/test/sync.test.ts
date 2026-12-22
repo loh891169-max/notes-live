@@ -17,6 +17,8 @@ vi.mock('../db/db', () => ({
 
 let files: Map<string, { sha: string; text: string }>;
 let failDelete: boolean;
+/** Runs while a file is being fetched. */
+let whileReading: () => void;
 let shas: number;
 
 const reply = (status: number, body: unknown) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
@@ -41,6 +43,7 @@ async function github(url: string, init: RequestInit): Promise<Response> {
     files.delete(name);
     return reply(200, {});
   }
+  whileReading();
   return file ? reply(200, file.text) : reply(404, {});
 }
 
@@ -51,6 +54,7 @@ const titles = () => [...files.values()].map((f) => JSON.parse(f.text).notebook.
 beforeEach(() => {
   files = new Map();
   failDelete = false;
+  whileReading = () => {};
   shas = 0;
   no.mockClear();
   local.notebook = { id: ID, title: 'Maths', color: '#c96f5c', createdAt: 1, updatedAt: 1, objectCount: 0 };
@@ -104,5 +108,13 @@ describe('download', () => {
     expect(await download(settings, file, yes)).toBe(true);
     expect(local.notebook.title).toBe('Maths');
     expect((await listRemote(settings))[0].status).toBe('current');
+  });
+
+  it('asks when the notebook is changed in another tab while the file is fetched', async () => {
+    await upload(settings, ID, no);
+    const [file] = await listRemote(settings);
+    whileReading = () => (local.notebook = { ...local.notebook, title: 'Edited meanwhile' });
+    expect(await download(settings, file, no)).toBe(false);
+    expect(local.notebook.title).toBe('Edited meanwhile');
   });
 });

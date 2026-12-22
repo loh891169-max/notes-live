@@ -110,7 +110,10 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
       pageCount: scene?.pageCount ?? 1,
       objects: scene?.objects ?? [],
       camera: scene?.camera ?? DEFAULT_CAMERA,
-      cameraInitialized: Boolean(scene?.camera),
+      // A page camera from before sizes were stored may be made for any screen, so the canvas places a new one.
+      cameraInitialized: Boolean(scene?.camera && (scene.camera.view || (notebook.layout ?? 'infinite') === 'infinite')),
+      // The canvas fits the camera from this size to its own.
+      viewport: scene?.camera.view ?? { w: 0, h: 0 },
       selectedIds: [],
       past: [],
       future: [],

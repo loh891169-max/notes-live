@@ -1201,11 +1201,6 @@ textarea:focus-visible {
     gap: 0;
   }
 
-  .save-status:is(.error, .full, .conflict) {
-    gap: 6px;
-    font-size: 11px;
-  }
-
   .toolbar {
     bottom: 12px;
     width: calc(100vw - 20px);
@@ -1239,6 +1234,17 @@ textarea:focus-visible {
   .object-count,
   .zoom-sep {
     display: none;
+  }
+}
+
+/* An iPad app in the narrowest split: every button stays on screen. */
+@media (max-width: 360px) {
+  .notebook-topbar {
+    gap: 0;
+  }
+
+  .notebook-topbar .icon-btn {
+    width: 40px;
   }
 }
 

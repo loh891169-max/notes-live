@@ -98,6 +98,9 @@ export async function upload(settings: GitHubSettings, id: string, confirm: (q: 
 
 /** Brings a notebook from GitHub, keeping its id. Returns false if the user chose to keep the local one. */
 export async function download(settings: GitHubSettings, file: RemoteFile, confirm: (q: string) => boolean): Promise<boolean> {
+  const backup: Backup = validateBackup(JSON.parse(await readFile(settings, file.path)));
+  if (backup.notebook.id !== file.id) throw new Error('That file does not match its name');
+  // After the slow part, so work done in another tab meanwhile is noticed.
   const local = await localHash(file.id);
   if (
     local !== null &&
@@ -106,8 +109,6 @@ export async function download(settings: GitHubSettings, file: RemoteFile, confi
   ) {
     return false;
   }
-  const backup: Backup = validateBackup(JSON.parse(await readFile(settings, file.path)));
-  if (backup.notebook.id !== file.id) throw new Error('That file does not match its name');
   const scene = backup.scene ?? emptyScene(backup.notebook);
   await replaceNotebook(backup.notebook, scene, backup.assets.map((a) => toAsset(a, file.id)));
   remember(file.id, file.sha, await contentHash(backup.notebook, scene));

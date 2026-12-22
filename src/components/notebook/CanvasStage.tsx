@@ -28,7 +28,7 @@ import {
   worldToScreen,
   zoomAt,
 } from '../../canvas/geometry';
-import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt, pageRect } from '../../canvas/pages';
+import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt, pageRect, refitCamera } from '../../canvas/pages';
 import { keepOnPage, selectedObjects } from '../../canvas/actions';
 import { getImage, imageIds } from '../../canvas/images';
 import { createLayer, snapCamera } from '../../canvas/layer';
@@ -63,6 +63,8 @@ export function CanvasStage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const eraserCursorRef = useRef<HTMLDivElement>(null);
   const size = useRef({ w: 0, h: 0, dpr: 1 });
+  /** The last camera made for a new canvas size, and what it was made from. */
+  const refit = useRef<{ camera: Camera; view: { w: number; h: number }; result: Camera } | null>(null);
   const frame = useRef(0);
   const gesture = useRef<Gesture | null>(null);
   const draft = useRef<SceneObject | null>(null);
@@ -176,23 +178,36 @@ export function CanvasStage() {
     const resize = () => {
       const rect = wrapper.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const old = size.current;
+      // Setting the same size again would still clear the canvas.
+      if (!rect.width || (rect.width === old.w && rect.height === old.h && dpr === old.dpr)) return;
       size.current = { w: rect.width, h: rect.height, dpr };
       canvas.width = Math.max(1, Math.round(rect.width * dpr));
       canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      // A pan or pinch still going would put the page back where it began. Drawing goes on.
+      pinch.current = null;
+      if (gesture.current?.kind === 'pan') gesture.current = null;
       const st = useEditor.getState();
+      // Until the user moves the page, always fit from the same camera, so turning back restores it exactly.
+      const from = refit.current?.result === st.camera ? refit.current : { camera: st.camera, view: st.viewport };
       st.setViewport(rect.width, rect.height);
       if (!st.cameraInitialized) {
         st.setCamera(
           st.layout !== 'infinite' ? pageCamera(0, rect.width) : { x: rect.width / 2, y: rect.height / 2, zoom: 1 },
         );
+      } else if (from.view.w) {
+        const result = refitCamera(from.camera, from.view, { w: rect.width, h: rect.height }, st.layout === 'infinite');
+        refit.current = { ...from, result };
+        st.setCamera(result);
       }
-      schedule();
+      // In this frame: resizing cleared the canvas, so waiting for the next would flash.
+      drawRef.current();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(wrapper);
     resize();
     return () => observer.disconnect();
-  }, [schedule]);
+  }, []);
 
   // iPadOS takes pencil touches the page leaves alone (Scribble handwriting, double tap), and the pencil's
   // next touches then never reach the page, not even a touchstart. Pointer events still come when cancelled.
