@@ -23,6 +23,7 @@ A drawing and note-taking web app. Notebooks live in the browser (IndexedDB); th
 
 **Rules that are easy to break**
 - Opening a notebook must not save it: a save marks it as changed for GitHub sync on every device.
+- The canvas keeps its picture between frames (`src/canvas/layer.ts`) and redraws only what changed. Never change an object in place, and add anything drawn outside its `bbox` to `overhang`. Run `e2e/layer.spec.ts` after touching drawing.
 - Palm rejection in `CanvasStage` `onPointerDown` is delicate. Run `e2e/pencil.spec.ts` after touching it.
 - The GitHub token stays in localStorage and is only ever sent to api.github.com.
 - Fonts are bundled (`@fontsource-variable/instrument-sans`). Do not load anything from third-party hosts.

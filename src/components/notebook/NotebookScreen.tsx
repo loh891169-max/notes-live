@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { deleteAssets, getNotebook, loadScene, saveCamera, saveNotebook } from '../../db/db';
 import { hasChanges } from '../../db/rev';
-import { UNTITLED, type NotebookRecord } from '../../db/types';
+import { UNTITLED, type NotebookRecord, type SceneObject } from '../../db/types';
 import { applyDrafts, clearDrafts, takeDrafts } from '../../lib/drafts';
 import { navigateToLibrary } from '../../lib/router';
 import { requestPersistence } from '../../lib/sync';
@@ -24,6 +24,8 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
   const readyRef = useRef(false);
 
   const revRef = useRef(0);
+  /** The objects as last read or written, so a save only writes what differs. */
+  const storedRef = useRef<SceneObject[] | undefined>(undefined);
   const saved = useRef<ReturnType<typeof useEditor.getState> | null>(null);
   /** What the stored preview shows. */
   const thumbnailOf = useRef<Pick<ReturnType<typeof useEditor.getState>, 'objects' | 'paper'> | null>(null);
@@ -72,12 +74,14 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
           { notebookId: st.notebookId, objects: st.objects, camera: st.camera, updatedAt: now, pageCount: st.pageCount },
           record,
           revRef.current,
+          storedRef.current,
         );
+        storedRef.current = st.objects;
         notebookRef.current = record;
         // Text added while this was saving still needs its draft.
         if (useEditor.getState().objects === st.objects) clearDrafts(st.notebookId);
         // This change is not on GitHub yet.
-        requestPersistence().catch(() => undefined);
+        requestPersistence(true).catch(() => undefined);
       } else {
         await saveCamera(st.notebookId, st.camera, revRef.current);
       }
@@ -137,6 +141,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
         }
         notebookRef.current = notebook;
         revRef.current = scene?.rev ?? 0;
+        storedRef.current = scene?.objects;
         // Old text boxes switch font here, before the saved copy is noted, so opening alone is not an edit.
         useEditor.getState().openNotebook(notebook, scene && { ...scene, objects: withTextFont(scene.objects) });
         saved.current = useEditor.getState();
@@ -174,8 +179,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
       const later = state.camera !== previous.camera || state.paper !== previous.paper || state.title !== previous.title;
       if (!content && (state.interacting || !later)) return;
       window.clearTimeout(timer);
-      // Work is saved at once. Panning, zooming, the page look and the title wait: they change many times a second,
-      // and each save writes the whole notebook.
+      // Work is saved at once. Panning, zooming, the page look and the title wait: they change many times a second.
       if (content) void persist();
       else timer = window.setTimeout(() => void persist(), 600);
     });

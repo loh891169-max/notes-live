@@ -63,6 +63,7 @@ export function deleteVisiblePage() {
 
 export function selectedObjects(): SceneObject[] {
   const { objects, selectedIds } = useEditor.getState();
+  if (selectedIds.length === 0) return [];
   const ids = new Set(selectedIds);
   return objects.filter((o) => ids.has(o.id));
 }

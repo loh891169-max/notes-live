@@ -227,3 +227,73 @@ test('a picture still loading when the notebook is left does not land in the nex
   });
   expect(count).toBe(0);
 });
+
+test('notebooks from before objects had their own store open, and a save writes only what changed', async ({ page }) => {
+  // A page of the same site that does not run the app.
+  await page.goto('/sw.js');
+  await page.evaluate(
+    async ([id, objects]) => {
+      await new Promise((done) => (indexedDB.deleteDatabase('notes-live').onsuccess = done));
+      const db = await new Promise<IDBDatabase>((done) => {
+        const request = indexedDB.open('notes-live', 1);
+        request.onupgradeneeded = () => {
+          request.result.createObjectStore('notebooks', { keyPath: 'id' }).createIndex('by-updated', 'updatedAt');
+          request.result.createObjectStore('scenes', { keyPath: 'notebookId' });
+          request.result.createObjectStore('assets', { keyPath: 'id' }).createIndex('by-notebook', 'notebookId');
+        };
+        request.onsuccess = () => done(request.result);
+      });
+      const tx = db.transaction(['notebooks', 'scenes'], 'readwrite');
+      tx.objectStore('notebooks').put({ id, title: 'Data', color: '#c96f5c', createdAt: 1, updatedAt: 1, objectCount: 3 });
+      tx.objectStore('scenes').put({ notebookId: id, objects, camera: { x: 0, y: 0, zoom: 1 }, updatedAt: 1, rev: 7 });
+      await new Promise((done) => (tx.oncomplete = done));
+      db.close();
+    },
+    [ID, [line('c', 100), line('a', 200), line('b', 300)]] as const,
+  );
+  await page.goto('/');
+  await page.waitForSelector('.notebook-card');
+  await open(page);
+  expect((await state(page)).ids).toEqual(['c', 'a', 'b']);
+
+  const stored = () => page.evaluate(async (id) => (await import('/src/db/db.ts' as string)).loadScene(id), ID);
+  const saved = async (ids: string[]) => {
+    await expect.poll(async () => (await stored()).objects.map((o: any) => o.id)).toEqual(ids);
+  };
+  const edit = (code: string) => page.evaluate((code) => new Function('s', code)((window as any).editor.getState()), code);
+  await edit("s.commitObjects([...s.objects, { ...s.objects[0], id: 'd' }])");
+  await saved(['c', 'a', 'b', 'd']);
+
+  // From here on only the stroke that changed is written.
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    (window as any).puts = [];
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'objects') (window as any).puts.push(value.id);
+      return key === undefined ? put.call(this, value) : put.call(this, value, key);
+    };
+  });
+  // Changed in the middle, as the pixel eraser does, then removed, then brought back.
+  await edit("s.commitObjects(s.objects.flatMap((o) => (o.id === 'a' ? [{ ...o, id: 'a1' }, { ...o, id: 'a2' }] : o)))");
+  await saved(['c', 'a1', 'a2', 'b', 'd']);
+  await edit("s.commitObjects(s.objects.filter((o) => o.id !== 'c').map((o) => (o.id === 'b' ? { ...o, color: '#2f6fbf' } : o)))");
+  await saved(['a1', 'a2', 'b', 'd']);
+  expect((await stored()).objects[2].color).toBe('#2f6fbf');
+  await edit('s.undo()');
+  await saved(['c', 'a1', 'a2', 'b', 'd']);
+  expect(await page.evaluate(() => (window as any).puts)).toEqual(['a1', 'a2', 'b', 'c', 'b']);
+
+  await page.reload();
+  await page.waitForSelector('.scene-canvas');
+  await saved(['c', 'a1', 'a2', 'b', 'd']);
+  // Nothing is left behind once the notebook is deleted.
+  const left = await page.evaluate(async (id) => {
+    await (await import('/src/db/db.ts' as string)).deleteNotebook(id);
+    const db = await new Promise<IDBDatabase>((done) => {
+      const request = indexedDB.open('notes-live');
+      request.onsuccess = () => done(request.result);
+    });
+    return new Promise((done) => (db.transaction('objects').objectStore('objects').count().onsuccess = (e: any) => done(e.target.result)));
+  }, ID);
+  expect(left).toBe(0);
+});

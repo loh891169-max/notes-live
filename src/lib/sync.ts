@@ -44,18 +44,18 @@ async function localHash(id: string): Promise<string | null> {
 /** True if some notebook has changes that GitHub does not have. Without GitHub, that is every notebook. Also used by e2e/storage.spec.ts. */
 export async function hasUnpushed(): Promise<boolean> {
   const last = synced();
-  for (const notebook of await listNotebooks()) if ((await localHash(notebook.id)) !== last[notebook.id]?.hash) return true;
+  for (const { id } of await listNotebooks()) if (!last[id] || (await localHash(id)) !== last[id].hash) return true;
   return false;
 }
 
 let asked = false;
 
-/** While notes exist only on this device, asks the browser not to clear them when space runs low. Once per visit. */
-export async function requestPersistence(): Promise<void> {
+/** While notes exist only on this device, asks the browser not to clear them when space runs low. Once per visit. `changed` when a save just made that true, which saves reading every notebook. */
+export async function requestPersistence(changed = false): Promise<void> {
   if (asked || !navigator.storage?.persist) return;
   asked = true;
   if (await navigator.storage.persisted()) return;
-  if (await hasUnpushed()) await navigator.storage.persist();
+  if (changed || (await hasUnpushed())) await navigator.storage.persist();
   // Nothing to lose yet: ask once there is.
   else asked = false;
 }

@@ -1,5 +1,4 @@
 import { INK_COLORS, type Bounds, type Camera, type Paper, type SceneObject, type ShapeObject, type StrokeObject, type TextObject, type ImageObject } from '../db/types';
-import { boundsIntersect } from './geometry';
 import { getImage } from './images';
 import { pageRect } from './pages';
 import { fontFor, TEXT_LINE_HEIGHT } from './text';
@@ -10,7 +9,6 @@ export interface RenderOptions {
   dpr: number;
   selected: SceneObject[];
   draft?: SceneObject | null;
-  editingId?: string | null;
   onImageLoad?: () => void;
   showGrid?: boolean;
   dark?: boolean;
@@ -19,8 +17,10 @@ export interface RenderOptions {
   marquee?: { x: number; y: number; w: number; h: number };
   /** Set for A4 notebooks: draw this many pages and clip content to them. */
   pages?: number;
-  /** This scene already rendered at the same size: draw only `draft` on top of it. */
-  backdrop?: HTMLCanvasElement;
+  /** Adds the objects to what is already drawn, without clearing it or drawing the page. */
+  onTop?: boolean;
+  /** Draws only this part of the screen, in CSS pixels. */
+  region?: Bounds;
 }
 
 const pathCache = new WeakMap<SceneObject, { count: number; path: Path2D }>();
@@ -130,9 +130,61 @@ function inkPath(stroke: StrokeObject): Path2D {
   return path;
 }
 
-function drawStroke(ctx: CanvasRenderingContext2D, stroke: StrokeObject) {
+/** Below this many pixels wide, ink looks the same as a plain line, which draws many times faster. */
+const THIN = 1.5;
+
+/** `scale` is device pixels per world unit. */
+function drawStroke(ctx: CanvasRenderingContext2D, stroke: StrokeObject, scale: number) {
+  if (stroke.width * scale < THIN) return drawThinStroke(ctx, stroke, scale);
   ctx.fillStyle = inkFor(stroke.color, palette === DARK);
   ctx.fill(inkPath(stroke));
+}
+
+function drawThinStroke(ctx: CanvasRenderingContext2D, stroke: StrokeObject, scale: number) {
+  const pts = stroke.points;
+  let width = 0;
+  for (const pt of pts) width += inkWidth(stroke, pt.p);
+  ctx.strokeStyle = inkFor(stroke.color, palette === DARK);
+  ctx.lineWidth = width / pts.length;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  let { x, y } = pts[0];
+  ctx.moveTo(x, y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    // Points within a pixel of the last one add nothing.
+    if (Math.abs(pts[i].x - x) + Math.abs(pts[i].y - y) < 1 / scale) continue;
+    ({ x, y } = pts[i]);
+    ctx.lineTo(x, y);
+  }
+  const end = pts[pts.length - 1];
+  ctx.lineTo(end.x, end.y);
+  ctx.stroke();
+}
+
+const arrowHead = (shape: ShapeObject) => Math.max(10, shape.strokeWidth * 3.5);
+
+/** How far an object may be drawn outside its bbox: pressed ink, arrow heads and tall letters. */
+export function overhang(o: SceneObject): number {
+  if (o.type === 'stroke') return o.width * 0.2;
+  if (o.type === 'text') return o.fontSize * 0.3;
+  return o.type === 'shape' && o.shape === 'arrow' ? arrowHead(o) : 0;
+}
+
+function touches(o: SceneObject, view: Bounds): boolean {
+  const { x, y, w, h } = o.bbox;
+  const pad = overhang(o);
+  return x - pad <= view.x + view.w && x + w + pad >= view.x && y - pad <= view.y + view.h && y + h + pad >= view.y;
+}
+
+/** The part of the world that `region` of the screen shows. */
+function worldBounds(region: Bounds, { x, y, zoom }: Camera): Bounds {
+  return { x: (region.x - x) / zoom, y: (region.y - y) / zoom, w: region.w / zoom, h: region.h / zoom };
+}
+
+export function inView(objects: SceneObject[], camera: Camera, { width, height }: { width: number; height: number }): SceneObject[] {
+  const view = worldBounds({ x: 0, y: 0, w: width, h: height }, camera);
+  return objects.filter((o) => touches(o, view));
 }
 
 function drawShape(ctx: CanvasRenderingContext2D, shape: ShapeObject) {
@@ -174,7 +226,7 @@ function drawShape(ctx: CanvasRenderingContext2D, shape: ShapeObject) {
   ctx.lineTo(x2, y2);
   ctx.stroke();
   const angle = Math.atan2(y2 - shape.y, x2 - shape.x);
-  const head = Math.max(10, shape.strokeWidth * 3.5);
+  const head = arrowHead(shape);
   ctx.beginPath();
   ctx.moveTo(x2, y2);
   ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 7), y2 - head * Math.sin(angle - Math.PI / 7));
@@ -215,10 +267,10 @@ function drawImageObject(
   ctx.textAlign = 'start';
 }
 
-function drawObject(ctx: CanvasRenderingContext2D, obj: SceneObject, onImageLoad?: () => void) {
+function drawObject(ctx: CanvasRenderingContext2D, obj: SceneObject, scale: number, onImageLoad?: () => void) {
   switch (obj.type) {
     case 'stroke':
-      drawStroke(ctx, obj);
+      drawStroke(ctx, obj, scale);
       break;
     case 'shape':
       drawShape(ctx, obj);
@@ -233,7 +285,7 @@ function drawObject(ctx: CanvasRenderingContext2D, obj: SceneObject, onImageLoad
 }
 
 /** Dots or lines over the part of `view` that is on `page`, or over all of it without one. */
-function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, view: Bounds, lines: boolean, page?: Bounds) {
+function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, dpr: number, view: Bounds, lines: boolean, page?: Bounds) {
   // Fixed spacing on the paper, so zooming in only spreads the dots; far out, skip some so they don't merge.
   let step = 26;
   while (step * camera.zoom < 10) step *= 2;
@@ -248,8 +300,9 @@ function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, view: Bounds, l
   const oy = page?.y ?? 0;
   const startX = ox + (Math.floor((left - ox) / step) + 1) * step;
   const startY = oy + (Math.floor((top - oy) / step) + 1) * step;
-  const sx = (x: number) => Math.round(x * camera.zoom + camera.x);
-  const sy = (y: number) => Math.round(y * camera.zoom + camera.y);
+  // Whole device pixels, so the grid shifts with a pan exactly as the kept picture does.
+  const sx = (x: number) => Math.round((x * camera.zoom + camera.x) * dpr) / dpr;
+  const sy = (y: number) => Math.round((y * camera.zoom + camera.y) * dpr) / dpr;
   const size = Math.max(1, Math.round(camera.zoom * 0.85));
   if (lines) {
     for (let x = startX; x < right; x += step) ctx.fillRect(sx(x), sy(top), size, sy(bottom) - sy(top));
@@ -312,25 +365,21 @@ export function renderScene(
   palette = onDark(opts.paper, Boolean(opts.dark)) ? DARK : LIGHT;
   const background = opts.paper?.color ?? palette.paper;
   const pattern = opts.paper?.pattern ?? (opts.pages ? 'plain' : 'dots');
-  if (opts.backdrop) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(opts.backdrop, 0, 0);
-  }
+  const region = opts.region ?? { x: 0, y: 0, w: width, h: height };
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (!opts.backdrop) {
+  ctx.save();
+  if (opts.region) {
+    ctx.beginPath();
+    ctx.rect(region.x, region.y, region.w, region.h);
+    ctx.clip();
+  }
+  if (!opts.onTop) {
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = opts.pages ? (opts.dark ? DARK : LIGHT).desk : background;
     ctx.fillRect(0, 0, width, height);
   }
 
-  const view = {
-    x: -camera.x / camera.zoom,
-    y: -camera.y / camera.zoom,
-    w: width / camera.zoom,
-    h: height / camera.zoom,
-  };
-
-  ctx.save();
+  const view = worldBounds(region, camera);
   ctx.translate(camera.x, camera.y);
   ctx.scale(camera.zoom, camera.zoom);
   if (opts.pages) {
@@ -339,7 +388,7 @@ export function renderScene(
       const page = pageRect(i);
       sheets.rect(page.x, page.y, page.w, page.h);
     }
-    if (!opts.backdrop) {
+    if (!opts.onTop) {
       ctx.fillStyle = background;
       ctx.fill(sheets);
       ctx.strokeStyle = palette.edge;
@@ -348,23 +397,23 @@ export function renderScene(
     }
     ctx.clip(sheets);
   }
-  if (!opts.backdrop && opts.showGrid !== false && pattern !== 'plain') {
+  if (!opts.onTop && opts.showGrid !== false && pattern !== 'plain') {
     ctx.save();
     // In screen pixels, so dots and lines stay sharp.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // The dark theme's grey is too faint on a chosen dark background.
     ctx.fillStyle = opts.paper?.grid ?? (opts.paper?.color && palette === DARK ? '#6f6f6f' : palette.grid);
     const lines = pattern === 'grid';
-    if (!opts.pages) drawGrid(ctx, camera, view, lines);
-    for (let i = 0; i < (opts.pages ?? 0); i++) drawGrid(ctx, camera, view, lines, pageRect(i));
+    // A little more than the region, for dots that reach into it.
+    const pad = 1 + 2 / camera.zoom;
+    const around = { x: view.x - pad, y: view.y - pad, w: view.w + 2 * pad, h: view.h + 2 * pad };
+    if (!opts.pages) drawGrid(ctx, camera, dpr, around, lines);
+    for (let i = 0; i < (opts.pages ?? 0); i++) drawGrid(ctx, camera, dpr, around, lines, pageRect(i));
     ctx.restore();
   }
-  for (const obj of objects) {
-    if (obj.id === opts.editingId) continue;
-    if (!boundsIntersect(obj.bbox, view)) continue;
-    drawObject(ctx, obj, opts.onImageLoad);
-  }
-  if (opts.draft) drawObject(ctx, opts.draft, opts.onImageLoad);
+  const scale = camera.zoom * dpr;
+  for (const obj of objects) if (touches(obj, view)) drawObject(ctx, obj, scale, opts.onImageLoad);
+  if (opts.draft) drawObject(ctx, opts.draft, scale, opts.onImageLoad);
   ctx.restore();
 
   for (const obj of opts.selected) drawSelection(ctx, obj, camera);

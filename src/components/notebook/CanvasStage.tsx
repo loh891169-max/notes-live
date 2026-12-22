@@ -13,6 +13,7 @@ import { useTheme } from '../../state/theme';
 import {
   boundsIntersect,
   boundsOfPoints,
+  clamp,
   eraserHits,
   expandBounds,
   hitTopmost,
@@ -30,6 +31,7 @@ import {
 import { clampToPage, offsetOntoPage, pageCamera, pageIndexAt, pageRect } from '../../canvas/pages';
 import { keepOnPage, selectedObjects } from '../../canvas/actions';
 import { getImage, imageIds } from '../../canvas/images';
+import { createLayer, snapCamera } from '../../canvas/layer';
 import { onDark, renderScene } from '../../canvas/renderer';
 import { measureText, TEXT_FONT } from '../../canvas/text';
 import { recognizeShape } from '../../canvas/shapes';
@@ -77,8 +79,7 @@ export function CanvasStage() {
   const pinch = useRef<{ dist: number; center: Vec; camera: Camera } | null>(null);
   const editingRef = useRef<EditingText | null>(null);
   const drawRef = useRef<() => void>(() => undefined);
-  /** The finished page, kept while a stroke is drawn so each frame only adds that stroke. */
-  const backdrop = useRef<{ canvas: HTMLCanvasElement; of: unknown[] } | null>(null);
+  const layer = useRef<ReturnType<typeof createLayer> | null>(null);
 
   const tool = useEditor((s) => s.tool);
   const [editing, setEditing] = useState<EditingText | null>(null);
@@ -118,7 +119,7 @@ export function CanvasStage() {
     if (!ctx) return;
     const st = useEditor.getState();
     const { dark } = useTheme.getState();
-    const view = {
+    const look = {
       width: size.current.w,
       height: size.current.h,
       dpr: size.current.dpr,
@@ -126,33 +127,20 @@ export function CanvasStage() {
       paper: st.paper,
       pages: st.layout !== 'infinite' ? st.pageCount : undefined,
     };
-    const selected = selectedObjects();
-    if (gesture.current?.kind === 'draw') {
-      const of = [st.objects, st.camera, st.selectedIds, st.pageCount, st.paper, dark, size.current];
-      const kept = (backdrop.current ??= { canvas: document.createElement('canvas'), of: [] });
-      if (!of.every((v, i) => v === kept.of[i])) {
-        kept.canvas.width = canvas.width;
-        kept.canvas.height = canvas.height;
-        kept.of = of;
-        const onImageLoad = () => {
-          kept.of = [];
-          schedule();
-        };
-        renderScene(kept.canvas.getContext('2d')!, st.objects, st.camera, { ...view, selected, onImageLoad });
-      }
-      renderScene(ctx, [], st.camera, { ...view, selected: [], draft: draft.current, backdrop: kept.canvas });
-      return;
-    }
-    renderScene(ctx, st.objects, st.camera, {
-      ...view,
-      selected,
+    const camera = snapCamera(st.camera, look.dpr);
+    const editingId = editingRef.current?.id;
+    const objects = editingId ? st.objects.filter((o) => o.id !== editingId) : st.objects;
+    layer.current ??= createLayer(schedule);
+    layer.current.paint(ctx, objects, camera, look);
+    renderScene(ctx, [], camera, {
+      ...look,
+      onTop: true,
+      selected: selectedObjects(),
       draft: draft.current,
       marquee:
         gesture.current?.kind === 'marquee'
           ? normalizeBounds(gesture.current.start.x, gesture.current.start.y, gesture.current.end.x, gesture.current.end.y)
           : undefined,
-      editingId: editingRef.current?.id ?? null,
-      onImageLoad: schedule,
     });
   }, [schedule]);
 
@@ -162,6 +150,18 @@ export function CanvasStage() {
 
   useEffect(() => useEditor.subscribe(() => schedule()), [schedule]);
   useEffect(() => useTheme.subscribe(() => schedule()), [schedule]);
+
+  useEffect(() => {
+    // iPadOS may drop the pictures canvases hold while the app is in the background.
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') layer.current?.reset();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      layer.current?.stop();
+    };
+  }, []);
 
   // Also the pictures out of view: the preview in the library shows them all.
   useEffect(() => {
@@ -369,9 +369,10 @@ export function CanvasStage() {
     }
   };
 
-  const eraseObjectsAt = (pt: Vec, radius: number) => {
+  const eraseObjectsAt = (path: Vec[], radius: number) => {
     const st = useEditor.getState();
-    const remaining = st.objects.filter((o) => !eraserHits(o, pt, radius));
+    const swept = boundsOfPoints(path, radius);
+    const remaining = st.objects.filter((o) => !boundsIntersect(o.bbox, swept) || !path.some((pt) => eraserHits(o, pt, radius)));
     if (remaining.length === st.objects.length) return;
     recordEraseOnce();
     st.setObjectsLive(remaining);
@@ -575,7 +576,7 @@ export function CanvasStage() {
       case 'eraser-object':
         useEditor.setState({ interacting: true });
         gesture.current = { kind: 'erase-object', last: world, pushed: false };
-        eraseObjectsAt(world, eraserRadius);
+        eraseObjectsAt([world], eraserRadius);
         return;
       case 'eraser-pixel':
         useEditor.setState({ interacting: true });
@@ -695,15 +696,13 @@ export function CanvasStage() {
       case 'erase-object': {
         const dist = Math.hypot(world.x - g.last.x, world.y - g.last.y);
         const step = Math.max(eraserRadius * 0.6, 1);
-        const steps = Math.min(40, Math.ceil(dist / step));
-        for (let i = 1; i <= steps; i++) {
-          const p = {
-            x: g.last.x + ((world.x - g.last.x) * i) / steps,
-            y: g.last.y + ((world.y - g.last.y) * i) / steps,
-          };
-          eraseObjectsAt(p, eraserRadius);
-        }
-        if (steps === 0) eraseObjectsAt(world, eraserRadius);
+        const steps = clamp(Math.ceil(dist / step), 1, 40);
+        const { last } = g;
+        const path = Array.from({ length: steps }, (_, i) => ({
+          x: last.x + ((world.x - last.x) * (i + 1)) / steps,
+          y: last.y + ((world.y - last.y) * (i + 1)) / steps,
+        }));
+        eraseObjectsAt(path, eraserRadius);
         g.last = world;
         break;
       }
