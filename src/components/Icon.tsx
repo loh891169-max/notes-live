@@ -9,6 +9,7 @@ export type IconName =
   | 'text'
   | 'shapes'
   | 'image'
+  | 'reference'
   | 'eraser'
   | 'undo'
   | 'redo'
@@ -53,6 +54,12 @@ const paths: Record<IconName, React.ReactNode> = {
       <rect x="4" y="4.5" width="16" height="15" rx="2" />
       <circle cx="9" cy="9.5" r="1.4" />
       <path d="M4.5 17l4.5-4.8 3.6 3.7 2.6-2.6L19.5 18" />
+    </>
+  ),
+  reference: (
+    <>
+      <rect x="3.5" y="5" width="17" height="14" rx="2" />
+      <rect x="11.5" y="11" width="6" height="5" rx="1" />
     </>
   ),
   eraser: (

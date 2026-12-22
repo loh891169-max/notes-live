@@ -14,12 +14,14 @@ import { Toolbar } from './Toolbar';
 import { ToolOptions } from './ToolOptions';
 import { ZoomControls } from './ZoomControls';
 import { TopBar } from './TopBar';
+import { ReferenceWindow } from './ReferenceWindow';
 import { Icon } from '../Icon';
 
 type Phase = 'loading' | 'ready' | 'missing';
 
 export function NotebookScreen({ notebookId }: { notebookId: string }) {
   const [phase, setPhase] = useState<Phase>('loading');
+  const [reference, setReference] = useState(false);
   const notebookRef = useRef<NotebookRecord | null>(null);
   const readyRef = useRef(false);
 
@@ -250,12 +252,13 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
 
   return (
     <div className="notebook-screen">
-      <TopBar onBack={() => void goBack()} />
+      <TopBar onBack={() => void goBack()} reference={reference} onReference={() => setReference(!reference)} />
       <div className="canvas-area">
         <CanvasStage />
         <ToolOptions />
         <Toolbar />
         <ZoomControls />
+        <ReferenceWindow notebookId={notebookId} open={reference} onClose={() => setReference(false)} />
         <Notice />
       </div>
     </div>
