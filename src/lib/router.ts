@@ -4,8 +4,12 @@ import { useEffect, useState } from 'react';
 export function readRoute(): string | null {
   const hash = window.location.hash;
   if (hash.startsWith('#/n/')) {
-    const id = decodeURIComponent(hash.slice(4));
-    return id || null;
+    try {
+      return decodeURIComponent(hash.slice(4)) || null;
+    } catch {
+      // A malformed address, such as #/n/%.
+      return null;
+    }
   }
   return null;
 }

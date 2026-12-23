@@ -40,7 +40,6 @@ interface EditorStore {
   status: SaveStatus;
   /** A short message about something that failed. */
   notice: string | null;
-  lastSavedAt: number | null;
   /** A drag that edits objects is in progress; save when it ends. */
   interacting: boolean;
 
@@ -96,7 +95,6 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
   future: [],
   status: 'idle',
   notice: null,
-  lastSavedAt: null,
   interacting: false,
 
   openNotebook: (notebook, scene) => {
@@ -119,7 +117,6 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
       future: [],
       status: 'idle',
       notice: null,
-      lastSavedAt: null,
       interacting: false,
     });
   },
@@ -164,7 +161,7 @@ export const useEditor = create<EditorStore>()(persist((set, get) => ({
   setSelection: (selectedIds) => set({ selectedIds }),
   setStatus: (status) => set({ status }),
   setNotice: (notice) => set({ notice }),
-  markSaved: () => set({ status: 'saved', lastSavedAt: Date.now() }),
+  markSaved: () => set({ status: 'saved' }),
 
   beginHistory: () => {
     const { objects, pageCount, past } = get();

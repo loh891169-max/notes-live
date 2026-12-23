@@ -95,10 +95,6 @@ export function CanvasStage() {
   const isBlank = useEditor((s) => s.objects.length === 0);
   const isA4 = useEditor((s) => s.layout !== 'infinite');
   const paper = useEditor((s) => s.paper);
-  // The hint sits on the middle of the first page; null when it is not shown, so panning a drawn page does not re-render.
-  const hintPage = (s: { objects: unknown[]; layout: string }) => s.objects.length === 0 && s.layout !== 'infinite';
-  const hintX = useEditor((s) => (hintPage(s) ? s.camera.x + (pageRect(0).x + pageRect(0).w / 2) * s.camera.zoom : null));
-  const hintY = useEditor((s) => (hintPage(s) ? s.camera.y + (pageRect(0).y + pageRect(0).h / 2) * s.camera.zoom : null));
   const darkTheme = useTheme((s) => s.dark);
 
   // Picking a tool means the hand left the page, so the next touch is a finger.
@@ -867,7 +863,7 @@ export function CanvasStage() {
 
   function onDoubleClick(e: ReactMouseEvent<HTMLCanvasElement>) {
     const st = useEditor.getState();
-    if (editTextAt(screenToWorld(screenPoint(e), st.camera))) st.setTool('text');
+    if (st.tool === 'select' && editTextAt(screenToWorld(screenPoint(e), st.camera))) st.setTool('text');
   }
 
   function onDrop(e: ReactDragEvent<HTMLDivElement>) {
@@ -906,10 +902,7 @@ export function CanvasStage() {
       {isBlank && !editing && (
         <p
           className="canvas-hint"
-          style={{
-            backgroundColor: paper?.color,
-            ...(hintX !== null && hintY !== null && { left: hintX, top: hintY, transform: 'translate(-50%, -50%)' }),
-          }}
+          style={{ backgroundColor: paper?.color }}
         >{isA4 ? 'Draw on the page.' : 'Draw anywhere.'} Press ? for shortcuts.</p>
       )}
       {editing && (

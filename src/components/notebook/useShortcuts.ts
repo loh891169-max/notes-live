@@ -76,7 +76,10 @@ export function useShortcuts() {
         let dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
         const chosen = new Set(selectedObjects());
         ({ x: dx, y: dy } = keepOnPage([...chosen], dx, dy));
-        st.commitObjects(st.objects.map((o) => (chosen.has(o) ? shiftObject(o, dx, dy) : o)));
+        const moved = st.objects.map((o) => (chosen.has(o) ? shiftObject(o, dx, dy) : o));
+        // Holding the key is one undo step, or it would push out all the earlier ones.
+        if (e.repeat) st.setObjectsLive(moved);
+        else st.commitObjects(moved);
         return;
       }
       if (e.key === 'Escape') {

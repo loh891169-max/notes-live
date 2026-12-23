@@ -17,7 +17,7 @@ import { TopBar } from './TopBar';
 import { ReferenceWindow } from './ReferenceWindow';
 import { Icon } from '../Icon';
 
-type Phase = 'loading' | 'ready' | 'missing';
+type Phase = 'loading' | 'ready' | 'missing' | 'failed';
 
 const LEAVE_UNSAVED = 'This notebook could not be saved. Leave and lose the unsaved changes?';
 
@@ -166,7 +166,7 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
         setPhase('ready');
       } catch (err) {
         console.error(err);
-        if (alive) setPhase('missing');
+        if (alive) setPhase('failed');
       }
     })();
     return () => {
@@ -264,6 +264,22 @@ export function NotebookScreen({ notebookId }: { notebookId: string }) {
         <h1>Notebook not found</h1>
         <p>It may have been deleted from this browser.</p>
         <button className="btn primary" onClick={navigateToLibrary}>
+          Back to notebooks
+        </button>
+      </div>
+    );
+  }
+
+  if (phase === 'failed') {
+    return (
+      <div className="notebook-missing">
+        <Icon name="text" size={30} />
+        <h1>Could not open this notebook</h1>
+        <p>Something went wrong while opening it. Nothing was deleted. Reload to try again.</p>
+        <button className="btn primary" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+        <button className="btn ghost" onClick={navigateToLibrary}>
           Back to notebooks
         </button>
       </div>

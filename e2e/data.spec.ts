@@ -344,3 +344,92 @@ test('swiping back asks before losing work that could not be saved', async ({ pa
   await page.waitForSelector('.notebook-card');
   expect(asked).toBe(1);
 });
+
+test('holding an arrow key is one undo step, and is saved', async ({ page }) => {
+  await store(page, [line('ink', 200)]);
+  await open(page);
+  await set(page, { selectedIds: ['ink'] });
+  // Pressing a key that is already down repeats it.
+  for (let i = 0; i < 100; i++) await page.keyboard.down('ArrowRight');
+  await page.keyboard.up('ArrowRight');
+  const x = () => page.evaluate(() => (window as any).editor.getState().objects[0].bbox.x);
+  const storedX = () => page.evaluate(async (id) => (await (await import('/src/db/db.ts' as string)).loadScene(id)).objects[0].bbox.x, ID);
+  expect(await x()).toBeCloseTo(447);
+  await expect.poll(storedX).toBeCloseTo(447);
+  expect(await page.evaluate(() => (window as any).editor.getState().past.length)).toBe(1);
+  await page.evaluate(() => (window as any).editor.getState().undo());
+  expect(await x()).toBe(347);
+  await expect.poll(storedX).toBe(347);
+});
+
+test('a double click edits text with the select tool, not while drawing', async ({ page }) => {
+  await store(page, [
+    { id: 'words', type: 'text', x: 300, y: 300, w: 200, h: 60, text: 'Hello', fontSize: 40, color: '#1f1f1d', fontFamily: 'old', bbox: { x: 300, y: 300, w: 200, h: 60 } },
+  ]);
+  await open(page);
+  const box = (await page.locator('.scene-canvas').boundingBox())!;
+  const at = [box.x + 330, box.y + 325] as const;
+  const text = page.locator('.text-editor');
+  await set(page, { tool: 'pen' });
+  await page.mouse.dblclick(...at);
+  await expect.poll(async () => (await state(page)).count).toBe(3);
+  expect((await state(page)).tool).toBe('pen');
+  await expect(text).toBeHidden();
+  await set(page, { tool: 'select' });
+  await page.mouse.dblclick(...at);
+  await expect(text).toHaveValue('Hello');
+  await text.press('Escape');
+  await expect(text).toBeHidden();
+  // The text tool needs one click.
+  await set(page, { tool: 'text' });
+  await page.mouse.click(...at);
+  await expect(text).toHaveValue('Hello');
+});
+
+test('a notebook that cannot be read is not called deleted', async ({ page }) => {
+  await store(page);
+  await page.evaluate((id) => {
+    IDBObjectStore.prototype.get = () => {
+      throw new DOMException('broken', 'UnknownError');
+    };
+    location.hash = `#/n/${id}`;
+  }, ID);
+  await expect(page.getByRole('heading')).toHaveText('Could not open this notebook');
+  await page.getByRole('button', { name: 'Back to notebooks' }).click();
+  await page.waitForSelector('.library');
+  await page.evaluate((id) => (location.hash = `#/n/${id}`), ID);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.waitForSelector('.scene-canvas');
+  // One that is really gone still says so.
+  await page.evaluate(() => (location.hash = '#/n/gone'));
+  await expect(page.getByRole('heading')).toHaveText('Notebook not found');
+});
+
+test('a malformed address opens the library', async ({ page }) => {
+  await page.goto('/#/n/%');
+  await page.reload();
+  await expect(page.locator('.library')).toBeVisible();
+});
+
+test('a tab that is out of date says so and does not save over the newer notebook', async ({ page, context }) => {
+  await store(page, [line('ink', 500)]);
+  const stale = await context.newPage();
+  await stale.goto('/');
+  await open(stale);
+  await open(page);
+  const stored = () =>
+    page.evaluate(async (id) => (await (await import('/src/db/db.ts' as string)).loadScene(id)).objects.map((o: any) => o.id), ID);
+  await set(page, { tool: 'pen' });
+  await drag(page, 200, 200, 400, 300);
+  const { ids } = await state(page);
+  expect(ids).toHaveLength(2);
+  await expect.poll(stored).toEqual(ids);
+
+  await set(stale, { tool: 'pen' });
+  await drag(stale, 200, 400, 400, 450);
+  await expect(stale.locator('.notice')).toContainText('changed in another tab');
+  // Nor does it with the next stroke.
+  await drag(stale, 200, 600, 400, 650);
+  expect(await state(stale)).toMatchObject({ count: 3, status: 'conflict' });
+  expect(await stored()).toEqual(ids);
+});

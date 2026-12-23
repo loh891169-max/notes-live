@@ -1615,7 +1615,7 @@ textarea:focus-visible {
   max-width: calc(100% - 28px);
   margin: 0;
   padding: 4px 10px;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
   border-radius: 8px;
   /* The page colour, so grid lines do not run through the words. */
   background: var(--canvas);

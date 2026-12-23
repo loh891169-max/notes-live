@@ -574,3 +574,18 @@ test('a finger moves and resizes the selection after a pencil was used, and pans
   await play(page, [['down', 'touch', 2, 460, 370], ['move', 'touch', 2, 480, 390], ['down', 'pen', 1, 100, 600], ['up', 'pen', 1, 100, 600], ['up', 'touch', 2, 480, 390]]);
   expect((await editor(page)).objects).toEqual(kept);
 });
+
+test('the hint on an empty page stays in the middle of the screen at one size', async ({ page }) => {
+  const hint = page.locator('.canvas-hint');
+  for (const layout of ['a4', 'infinite']) {
+    await set(page, { layout, pageCount: 1, camera: { x: 100, y: 76, zoom: 1 } });
+    const before = (await hint.boundingBox())!;
+    const area = (await page.locator('.canvas-wrap').boundingBox())!;
+    expect(before.x + before.width / 2).toBeCloseTo(area.x + area.width / 2, 0);
+    expect(before.y + before.height / 2).toBeCloseTo(area.y + area.height / 2, 0);
+    for (const camera of [{ x: -300, y: -500, zoom: 3 }, { x: 400, y: 200, zoom: 0.4 }]) {
+      await set(page, { camera });
+      expect(await hint.boundingBox()).toEqual(before);
+    }
+  }
+});
