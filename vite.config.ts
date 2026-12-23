@@ -1,8 +1,9 @@
 import { defineConfig } from 'vitest/config';
-import react from '@vitejs/plugin-react';
+import preact from '@preact/preset-vite';
 
 export default defineConfig({
-  plugins: [react()],
+  // Runs `react` imports on Preact, which does the same in a fraction of the size.
+  plugins: [preact()],
   test: {
     environment: 'node',
     include: ['src/test/**/*.test.ts'],
