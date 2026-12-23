@@ -357,10 +357,34 @@ test('a held square keeps sharp corners, and drawing on after a pause keeps all 
     return corners.map(({ x, y }) => canvas.getContext('2d')!.getImageData(x * scale, y * scale, 1, 1).data[0]);
   }, corners);
   expect(reds.filter((red) => red > 80)).toEqual([]);
-  // A pause at the corner of an L snaps its first leg to a line, then drawing on brings the L back.
-  const l = [[500, 100], [500, 300], [700, 300]];
-  await play(page, [['down', 'pen', 1, 500, 100], ...along(l.slice(0, 2)), 700, ...along(l.slice(1)), ['up', 'pen', 1, 700, 300], LATER]);
-  expect((await editor(page)).objects[1].bbox.w).toBeGreaterThan(190);
+  // A pause snaps this square too, then drawing on brings back the ink with a tail.
+  const tailed = [...square.map(([x, y]) => [x + 350, y]), [450, 400]];
+  await play(page, [['down', 'pen', 1, 450, 100], ...along(tailed.slice(0, 5)), 700, ...along(tailed.slice(4)), ['up', 'pen', 1, 450, 400], LATER]);
+  const { bbox, points } = (await editor(page)).objects[1];
+  expect(bbox.h).toBeGreaterThan(290);
+  expect(points.length).toBeGreaterThan(10);
+});
+
+test('after a held stroke snaps to a line, its end follows the pencil until it lifts', async ({ page }) => {
+  await set(page, { smoothing: 0, strokeWidth: 2.5, camera: { x: 0, y: 0, zoom: 1 } });
+  const wavy = Array.from({ length: 30 }, (_, i): Step => ['move', 'pen', 1, 210 + i * 10, 300 + (i % 2) * 3]);
+  await play(page, [['down', 'pen', 1, 200, 300], ...wavy, 700, ['move', 'pen', 1, 505, 304], ['move', 'pen', 1, 450, 400]]);
+  const red = (x: number, y: number) =>
+    page.evaluate(([x, y]) => {
+      const canvas = document.querySelector<HTMLCanvasElement>('.scene-canvas')!;
+      const scale = canvas.width / canvas.clientWidth;
+      return canvas.getContext('2d')!.getImageData(x * scale, y * scale, 1, 1).data[0];
+    }, [x, y]);
+  // Drawn where it is now, and no longer where it was.
+  expect(await red(325, 350)).toBeLessThan(80);
+  expect(await red(400, 301)).toBeGreaterThan(200);
+  // Resting again changes nothing, and it can swing right round.
+  await play(page, [700, ['move', 'pen', 1, 120, 180], ['up', 'pen', 1, 120, 180]]);
+  const { objects } = await editor(page);
+  expect(objects).toHaveLength(1);
+  expect(objects[0].points.map(({ x, y }: any) => [Math.round(x), Math.round(y)])).toEqual([[200, 300], [120, 180]]);
+  await page.evaluate(() => (window as any).editor.getState().undo());
+  expect((await editor(page)).objects).toHaveLength(0);
 });
 
 test('a held L-shaped outline snaps to six sharp corners', async ({ page }) => {

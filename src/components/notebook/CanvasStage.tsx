@@ -700,6 +700,14 @@ export function CanvasStage() {
       }
       case 'draw': {
         const moved = Math.hypot(screen.x - hold.current.at.x, screen.y - hold.current.at.y);
+        if (g.raw && g.stroke.points.length === 2) {
+          // A snapped line keeps its start, and its end follows the pen. A new object, because drawn ink is cached.
+          const [from, to] = g.stroke.points;
+          const points = [from, { ...to, ...onStartPage(from, world) }];
+          g.stroke = { ...g.stroke, points, bbox: boundsOfPoints(points, g.stroke.width / 2 + 1) };
+          draft.current = g.stroke;
+          break;
+        }
         if (g.raw) {
           // The hold was only a pause: drawing on brings back the stroke as drawn.
           if (moved < 12) break;
