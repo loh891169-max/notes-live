@@ -135,3 +135,81 @@ test('an arrow, tall text and hard-pressed ink are drawn whole, and leave nothin
   });
   expect(left).toEqual({ 'arrow cut off': 0, arrow: 0, 'text cut off': 0, text: 0, 'ink cut off': 0, ink: 0 });
 });
+
+test('a stroke grown a few points at a time looks the same as one drawn at once', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('.library');
+  const wrong = await page.evaluate(async () => {
+    const { renderScene } = await import('/src/canvas/renderer.ts' as string);
+    const context = () => Object.assign(document.createElement('canvas'), { width: 400, height: 300 }).getContext('2d')!;
+    const [a, b] = [context(), context()];
+    const draw = (ctx: CanvasRenderingContext2D, camera: object, objects: object[], draft?: object) => {
+      renderScene(ctx, objects, camera, { width: 400, height: 300, dpr: 1, selected: [], draft });
+      return ctx.getImageData(0, 0, 400, 300).data;
+    };
+    // Blending the kept picture may round a colour by a few of its 255 steps, which nobody sees.
+    const same = (one: Uint8ClampedArray, two: Uint8ClampedArray) => one.every((v, i) => Math.abs(v - two[i]) <= 8);
+    const wavy = (i: number) => ({ x: 200 + 150 * Math.cos(i / 9), y: 150 + 100 * Math.sin(i / 7), p: 0.5 + 0.5 * Math.sin(i * 1.7) });
+    const sharp = (i: number) => ({ x: 40 + i * 1.3, y: i % 2 ? 60 : 200, p: (i % 5) / 4 });
+    const still = (i: number) => ({ x: 200 + (i % 3 ? 0 : i / 5), y: 150, p: i % 2 });
+    const camera = { x: 3.5, y: -7, zoom: 1.5 };
+    const wrong: string[] = [];
+    const check = (name: string, grown: any, view: object) => {
+      const copy = { ...grown, points: [...grown.points] };
+      if (!same(draw(a, view, [], grown), draw(b, view, [copy]))) wrong.push(`${name}, ${grown.points.length} points`);
+    };
+    for (const [name, at] of Object.entries({ wavy, sharp, still })) {
+      for (const width of [1, 4.5, 20]) {
+        const bbox = { x: 0, y: 0, w: 400, h: 300 };
+        const stroke = { id: 's', type: 'stroke', color: '#1f1f1d', width, bbox, points: [at(0)] };
+        // One by one at first, then several.
+        for (let step = 0; stroke.points.length < 420; step++) {
+          check(`${name} ${width}`, stroke, camera);
+          for (let j = 0; j < (step < 12 ? 1 : 1 + (step % 25)); j++) stroke.points.push(at(stroke.points.length));
+        }
+        check(`${name} ${width}, all`, stroke, camera);
+        stroke.points.length = 350;
+        check(`${name} ${width}, cut short`, stroke, camera);
+        const moved = { x: 40, y: 20, zoom: 1.6 };
+        check(`${name} ${width}, moved page`, stroke, moved);
+        check(`${name} ${width}, replaced`, { ...stroke, points: stroke.points.map((p) => ({ ...p, y: p.y + 9 })) }, moved);
+      }
+    }
+    return wrong;
+  });
+  expect(wrong).toEqual([]);
+});
+
+test('a missing or broken picture does not hold up an export, and is looked up only once', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('.library');
+  const result = await page.evaluate(async () => {
+    const { putAsset } = await import('/src/db/db.ts' as string);
+    const { getImage, loadImage, resetImageCache } = await import('/src/canvas/images.ts' as string);
+    // This WebKit cannot store blobs, so addresses stand in for them.
+    URL.createObjectURL = (address) => address as unknown as string;
+    const asset = { notebookId: 'n', mime: 'image/png', w: 1, h: 1 };
+    await putAsset({ ...asset, id: 'good', blob: document.createElement('canvas').toDataURL() });
+    await putAsset({ ...asset, id: 'broken', blob: 'data:image/png,broken' });
+    let reads = 0;
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) {
+      reads++;
+      return get.call(this, key);
+    };
+    const start = performance.now();
+    await Promise.all(['good', 'broken', 'missing'].map(loadImage));
+    const quick = performance.now() - start < 2000;
+    const loaded = ['good', 'broken', 'missing'].map((id) => !!getImage(id));
+    for (let i = 0; i < 5; i++) {
+      for (const id of ['broken', 'missing']) getImage(id);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    const before = reads;
+    resetImageCache();
+    getImage('missing');
+    await new Promise((done) => setTimeout(done, 50));
+    return { quick, loaded, before, after: reads };
+  });
+  expect(result).toEqual({ quick: true, loaded: [true, false, false], before: 3, after: 4 });
+});

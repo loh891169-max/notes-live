@@ -1,5 +1,5 @@
 import { INK_COLORS, type Bounds, type Camera, type Paper, type SceneObject, type ShapeObject, type StrokeObject, type TextObject, type ImageObject } from '../db/types';
-import { boundsOfObjects } from './geometry';
+import { boundsOfObjects, boundsOfPoints } from './geometry';
 import { getImage } from './images';
 import { pageRect } from './pages';
 import { fontFor, TEXT_LINE_HEIGHT } from './text';
@@ -24,7 +24,11 @@ export interface RenderOptions {
   region?: Bounds;
 }
 
-const pathCache = new WeakMap<SceneObject, { count: number; path: Path2D }>();
+/** Points added to a stroke change only its last four pieces: the width looks three points ahead, the curve one more. */
+const TAIL = 4;
+/** `settled` is the path before those pieces and where it ends, so a stroke being drawn goes on from there. */
+type Settled = { path: Path2D; next: number; x: number; y: number; rad: number };
+const pathCache = new WeakMap<SceneObject, { count: number; path: Path2D; settled?: Settled }>();
 
 const LIGHT = { paper: '#fdfcf8', desk: '#e4dfd3', edge: '#cfc9bc', grid: '#bdb6a6', select: '#3b7dd8', handle: '#ffffff' };
 const DARK = { paper: '#1e1e1e', desk: '#141414', edge: '#4a4a4a', grid: '#4d4d4d', select: '#8ea2c2', handle: '#262626' };
@@ -57,26 +61,29 @@ function inkWidth(stroke: StrokeObject, p: number | undefined): number {
  * smoothly and no edge is drawn twice.
  */
 function inkPath(stroke: StrokeObject): Path2D {
-  // Strokes are mutated in place while drawing (points appended), so the cached
-  // path is only valid for the point count it was built from.
+  // Points are appended in place while drawing, so the cached path is only whole
+  // for the point count it was built from.
   const cached = pathCache.get(stroke);
   if (cached && cached.count === stroke.points.length) return cached.path;
   const pts = stroke.points;
-  const raw = pts.map((pt) => inkWidth(stroke, pt.p) / 2);
+  let settled = cached && cached.count < pts.length ? cached.settled : undefined;
+  const from = settled?.next ?? 0;
   // Pencil pressure is noisy sample to sample: average a few neighbours so the edge stays smooth.
-  const radii = raw.map((_, i) => {
-    const near = raw.slice(Math.max(0, i - 3), i + 4);
+  const radii = pts.slice(from).map((_, i) => {
+    const near = pts.slice(Math.max(0, from + i - 3), from + i + 4).map((pt) => inkWidth(stroke, pt.p) / 2);
     return near.reduce((a, b) => a + b) / near.length;
   });
-  const r = (i: number) => radii[i];
-  const path = new Path2D();
+  const r = (i: number) => radii[i - from];
+  const path = new Path2D(settled?.path);
   const disc = (x: number, y: number, rad: number) => {
     path.moveTo(x + rad, y);
     path.arc(x, y, rad, 0, Math.PI * 2);
   };
-  let [x, y, rad] = [pts[0].x, pts[0].y, r(0)];
-  disc(x, y, rad);
-  for (let i = 1; i < pts.length; i++) {
+  let { x, y, rad } = settled ?? { x: pts[0].x, y: pts[0].y, rad: r(0) };
+  if (!settled) disc(x, y, rad);
+  for (let i = settled?.next ?? 1; i < pts.length; i++) {
+    // Only once points were added, so finished strokes keep one path, not two.
+    if (cached && i === pts.length - TAIL) settled = { path: new Path2D(path), next: i, x, y, rad };
     // The curve runs from the last midpoint to the next, bending through point i.
     const last = i === pts.length - 1;
     const [cx, cy] = [pts[i].x, pts[i].y];
@@ -127,7 +134,7 @@ function inkPath(stroke: StrokeObject): Path2D {
       [x, y, rad] = [nx, ny, nr];
     }
   }
-  pathCache.set(stroke, { count: pts.length, path });
+  pathCache.set(stroke, { count: pts.length, path, settled });
   return path;
 }
 
@@ -161,6 +168,44 @@ function drawThinStroke(ctx: CanvasRenderingContext2D, stroke: StrokeObject, sca
   const end = pts[pts.length - 1];
   ctx.lineTo(end.x, end.y);
   ctx.stroke();
+}
+
+/** From this many points on, filling the whole stroke in each frame costs more than keeping its picture. */
+const LONG = 300;
+
+/** The stroke being drawn, kept as a picture so each frame fills only around its new end: filling a long one whole is slow. */
+const wet = { canvas: null as HTMLCanvasElement | null, stroke: null as StrokeObject | null, count: 0, look: '' };
+
+function drawDraftStroke(ctx: CanvasRenderingContext2D, stroke: StrokeObject, { x, y, zoom }: Camera, dpr: number) {
+  const { width, height } = ctx.canvas;
+  const color = inkFor(stroke.color, palette === DARK);
+  const look = [width, height, x, y, zoom, dpr, color].join();
+  const canvas = (wet.canvas ??= document.createElement('canvas'));
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+  let [x1, y1, x2, y2] = [0, 0, width, height];
+  if (wet.stroke === stroke && wet.look === look && wet.count <= stroke.points.length) {
+    const b = boundsOfPoints(stroke.points.slice(Math.max(0, wet.count - TAIL - 1)), stroke.width / 2 + overhang(stroke));
+    // Whole pixels, and many more than ink's soft edge: WebKit draws a few pixels wrong in a tighter box.
+    x1 = Math.floor((b.x * zoom + x) * dpr) - 64;
+    y1 = Math.floor((b.y * zoom + y) * dpr) - 64;
+    x2 = Math.ceil(((b.x + b.w) * zoom + x) * dpr) + 64;
+    y2 = Math.ceil(((b.y + b.h) * zoom + y) * dpr) + 64;
+  }
+  const ink = canvas.getContext('2d')!;
+  ink.save();
+  ink.beginPath();
+  ink.rect(x1, y1, x2 - x1, y2 - y1);
+  ink.clip();
+  ink.clearRect(x1, y1, x2 - x1, y2 - y1);
+  ink.setTransform(zoom * dpr, 0, 0, zoom * dpr, x * dpr, y * dpr);
+  ink.fillStyle = color;
+  ink.fill(inkPath(stroke));
+  ink.restore();
+  Object.assign(wet, { stroke, count: stroke.points.length, look });
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(canvas, 0, 0);
+  ctx.restore();
 }
 
 const arrowHead = (shape: ShapeObject) => Math.max(10, shape.strokeWidth * 3.5);
@@ -413,7 +458,9 @@ export function renderScene(
   }
   const scale = camera.zoom * dpr;
   for (const obj of objects) if (touches(obj, view)) drawObject(ctx, obj, scale, opts.onImageLoad);
-  if (opts.draft) drawObject(ctx, opts.draft, scale, opts.onImageLoad);
+  const { draft } = opts;
+  if (draft?.type === 'stroke' && draft.points.length >= LONG && draft.width * scale >= THIN) drawDraftStroke(ctx, draft, camera, dpr);
+  else if (draft) drawObject(ctx, draft, scale, opts.onImageLoad);
   ctx.restore();
 
   const box = boundsOfObjects(opts.selected);
