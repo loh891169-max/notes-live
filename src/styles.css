@@ -883,11 +883,37 @@ textarea:focus-visible {
   margin-right: auto;
 }
 
-.reference-window img {
+.reference-view {
+  position: relative;
   flex: 1;
-  width: 100%;
   min-height: 0;
-  object-fit: contain;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.reference-view:active {
+  cursor: grabbing;
+}
+
+.reference-view img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+}
+
+/* Beside the resize corner. */
+.reference-reset {
+  position: absolute;
+  right: 32px;
+  bottom: 5px;
+}
+
+.reference-reset,
+.reference-reset:hover {
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line);
 }
 
 .reference-add {

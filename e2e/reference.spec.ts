@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
   await page.waitForSelector('.canvas-hint');
 });
 
-test('a reference photo floats, moves, resizes in shape and is still there after a reload', async ({ page }) => {
+test('a reference photo floats, moves, resizes and is still there after a reload', async ({ page }) => {
   const toggle = page.getByRole('button', { name: 'Reference picture' });
   const win = page.getByRole('region', { name: 'Reference picture' });
   const img = win.getByRole('img', { name: 'Reference' });
@@ -58,8 +58,13 @@ test('a reference photo floats, moves, resizes in shape and is still there after
   expect(moved.x - first.x).toBeCloseTo(150, 0);
   expect(moved.y - first.y).toBeCloseTo(90, 0);
 
-  await drag('.reference-resize', 100, 50);
+  // To any shape, with the whole picture still in sight.
+  const old = (await win.boundingBox())!;
+  await drag('.reference-resize', 100, 150);
   const bigger = await expectShape();
+  const now = (await win.boundingBox())!;
+  expect(now.width - old.width).toBeCloseTo(100, 0);
+  expect(now.height - old.height).toBeCloseTo(150, 0);
   expect(bigger.width - moved.width).toBeCloseTo(100, 0);
   expect(bigger.x).toBeCloseTo(moved.x, 0);
 
@@ -84,6 +89,88 @@ test('a reference photo floats, moves, resizes in shape and is still there after
   await toggle.click();
   await expect(img).toBeVisible();
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(200);
+});
+
+test('the picture moves, zooms and turns behind the window, and resets', async ({ page }) => {
+  await page.getByRole('button', { name: 'Reference picture' }).click();
+  await page.locator('.reference-window input').setInputFiles(await picture(page));
+  const win = page.locator('.reference-window');
+  const img = win.locator('img');
+  await expect(img).toBeVisible();
+  const frame = (await win.boundingBox())!;
+  const first = (await img.boundingBox())!;
+  const middle = { x: first.x + first.width / 2, y: first.y + first.height / 2 };
+  const drag = async (dx: number, dy: number, from = middle) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dx, from.y + dy, { steps: 5 });
+    await page.mouse.up();
+  };
+
+  // Zooming about the pointer keeps the middle where it is, and leaves the window alone.
+  // Made up: Playwright has no wheel in mobile WebKit.
+  await win.locator('.reference-view').evaluate((el, { x, y }) => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, ctrlKey: true, clientX: x, clientY: y, cancelable: true }));
+  }, middle);
+  await expect.poll(async () => (await img.boundingBox())!.width / first.width).toBeCloseTo(Math.exp(0.72), 1);
+  const zoomed = (await img.boundingBox())!;
+  expect(zoomed.x + zoomed.width / 2).toBeCloseTo(middle.x, 0);
+
+  await drag(-60, 40);
+  const moved = (await img.boundingBox())!;
+  expect(moved.x - zoomed.x).toBeCloseTo(-60, 0);
+  expect(moved.y - zoomed.y).toBeCloseTo(40, 0);
+  expect(await win.boundingBox()).toEqual(frame);
+
+  // Making the window bigger shows more of the picture, and does not scale it.
+  const grip = (await win.locator('.reference-resize').boundingBox())!;
+  await drag(80, 80, { x: grip.x + 16, y: grip.y + 16 });
+  expect((await win.boundingBox())!.height - frame.height).toBeCloseTo(80, 0);
+  const same = (await img.boundingBox())!;
+  expect(same.x).toBeCloseTo(moved.x, 0);
+  expect(same.width).toBeCloseTo(moved.width, 0);
+
+  await win.getByRole('button', { name: 'Reset picture' }).click();
+  const fitted = (await img.boundingBox())!;
+  expect(fitted.width / fitted.height).toBeCloseTo(2, 1);
+  expect(fitted.width - first.width).toBeCloseTo(80, 0);
+
+  // Shift+drag a quarter turn about the window's middle.
+  const center = { x: fitted.x + fitted.width / 2, y: fitted.y + fitted.height / 2 };
+  await page.keyboard.down('Shift');
+  await drag(-60, 60, { x: center.x + 60, y: center.y });
+  await page.keyboard.up('Shift');
+  const turned = (await img.boundingBox())!;
+  expect(turned.height / turned.width).toBeCloseTo(2, 1);
+
+  await win.getByRole('button', { name: 'Reset picture' }).click();
+  expect(await img.boundingBox()).toEqual(fitted);
+});
+
+test('two fingers zoom and turn the picture', async ({ page }) => {
+  await page.getByRole('button', { name: 'Reference picture' }).click();
+  await page.locator('.reference-window input').setInputFiles(await picture(page));
+  const img = page.locator('.reference-window img');
+  await expect(img).toBeVisible();
+  const first = (await img.boundingBox())!;
+  await page.locator('.reference-view').evaluate((el) => {
+    // Made-up fingers cannot be captured.
+    el.setPointerCapture = () => {};
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const send = (type: string, pointerId: number, dx: number, dy: number) =>
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId, pointerType: 'touch', clientX: left + width / 2 + dx, clientY: top + height / 2 + dy }));
+    send('pointerdown', 11, -30, 0);
+    send('pointerdown', 12, 30, 0);
+    // A quarter turn, twice as far apart.
+    send('pointermove', 11, 0, -60);
+    send('pointermove', 12, 0, 60);
+    send('lostpointercapture', 11, 0, -60);
+    send('lostpointercapture', 12, 0, 60);
+  });
+  await expect.poll(async () => (await img.boundingBox())!.height / first.width).toBeCloseTo(2, 1);
+  const turned = (await img.boundingBox())!;
+  expect(turned.width / first.height).toBeCloseTo(2, 1);
+  expect(turned.x + turned.width / 2).toBeCloseTo(first.x + first.width / 2, 0);
 });
 
 test('a tall photo on a low screen leaves the whole header in reach', async ({ page }) => {

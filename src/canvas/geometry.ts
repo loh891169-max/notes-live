@@ -29,6 +29,21 @@ export function zoomAt(cam: Camera, screen: Vec, factor: number): Camera {
   return { zoom, x: screen.x - world.x * zoom, y: screen.y - world.y * zoom };
 }
 
+/** Where a picture's top left corner is, its size, and its turn in radians. */
+export interface PictureView extends Vec {
+  zoom: number;
+  angle: number;
+}
+
+/** Moves what is under `from` to `to`, zooming and turning about it. */
+export function pinchPicture(v: PictureView, from: Vec, to: Vec, factor: number, turn: number): PictureView {
+  const dx = v.x - from.x;
+  const dy = v.y - from.y;
+  const cos = Math.cos(turn) * factor;
+  const sin = Math.sin(turn) * factor;
+  return { x: to.x + dx * cos - dy * sin, y: to.y + dx * sin + dy * cos, zoom: v.zoom * factor, angle: v.angle + turn };
+}
+
 export function boundsOfPoints(points: StrokePoint[], pad = 0): Bounds {
   if (points.length === 0) return { x: 0, y: 0, w: 0, h: 0 };
   let minX = Infinity;

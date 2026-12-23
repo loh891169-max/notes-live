@@ -23,6 +23,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Arrows, Delete', 'Nudge or remove the selection'],
   ['Ctrl+scroll, Ctrl+0', 'Zoom / reset zoom'],
   ['Touch', 'Two fingers zoom and pan. The touch button sets whether one finger draws'],
+  ['Reference picture', 'Drag to move, pinch or Ctrl+scroll to zoom, two fingers or Shift+drag to turn'],
   ['Pencil', 'Press harder for a thicker line. Your palm is ignored while you write'],
 ];
 

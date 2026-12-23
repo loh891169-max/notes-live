@@ -4,6 +4,7 @@ import {
   boundsOfPoints,
   hitObject,
   makeShape,
+  pinchPicture,
   resizeObject,
   simplifyPoints,
   splitStroke,
@@ -30,6 +31,25 @@ function stroke(points: StrokePoint[], width = 2): StrokeObject {
     bbox: boundsOfPoints(points, width / 2 + 1),
   };
 }
+
+describe('pinchPicture', () => {
+  it('moves what is under the fingers with them, zoomed and turned', () => {
+    const before = { x: 30, y: -20, zoom: 0.5, angle: 0.3 };
+    const from = { x: 100, y: 80 };
+    const to = { x: 140, y: 60 };
+    const after = pinchPicture(before, from, to, 2, Math.PI / 2);
+    expect(after.zoom).toBeCloseTo(1, 6);
+    expect(after.angle).toBeCloseTo(0.3 + Math.PI / 2, 6);
+    // The point of the picture that is on screen at `at`.
+    const under = (v: typeof before, at: typeof from) => {
+      const [dx, dy] = [(at.x - v.x) / v.zoom, (at.y - v.y) / v.zoom];
+      return [dx * Math.cos(v.angle) + dy * Math.sin(v.angle), dy * Math.cos(v.angle) - dx * Math.sin(v.angle)];
+    };
+    const [x, y] = under(before, from);
+    expect(under(after, to)[0]).toBeCloseTo(x, 6);
+    expect(under(after, to)[1]).toBeCloseTo(y, 6);
+  });
+});
 
 describe('zoomAt', () => {
   it('keeps the world point under the cursor fixed', () => {
