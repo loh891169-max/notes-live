@@ -11,7 +11,7 @@ function firstPageMiddle() {
 }
 
 const SHORTCUTS: Array<[string, string]> = [
-  ['V', 'Select (drag empty space to select several, drag inside the box to move them)'],
+  ['V', 'Select (drag empty space to select several, drag inside the box to move them, or a corner to resize)'],
   ['H, or hold Space', 'Pan'],
   ['P', 'Pen'],
   ['T', 'Text (Shift+Enter for a new line)'],

@@ -19,10 +19,12 @@ import {
   expandBounds,
   hitTopmost,
   type Handle,
+  handleCorners,
   makeShape,
   normalizeBounds,
   pointInBounds,
   resizeObject,
+  scaleObject,
   screenToWorld,
   shiftObject,
   simplifyPoints,
@@ -59,7 +61,8 @@ type Gesture =
   | { kind: 'marquee'; start: Vec; end: Vec; keep: string[] }
   /** `tap` is what to select if it lifts without moving. */
   | { kind: 'move'; start: Vec; originals: SceneObject[]; pushed: boolean; tap?: string[] }
-  | { kind: 'resize'; handle: Handle; original: SceneObject; pushed: boolean };
+  /** `grab` is from the pointer to the corner it holds. */
+  | { kind: 'resize'; handle: Handle; originals: SceneObject[]; grab: Vec; pushed: boolean };
 
 export function CanvasStage() {
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -361,21 +364,42 @@ export function CanvasStage() {
     st.addObject(added);
   };
 
-  function handleAt(object: SceneObject, screen: Vec, cam: Camera): Handle | null {
-    if (object.type !== 'shape' && object.type !== 'image') return null;
-    const b = object.bbox;
-    const tl = worldToScreen({ x: b.x, y: b.y }, cam);
+  /** What a press at `screen` takes hold of on the selection: a corner, or anywhere in its box to move it. */
+  function selectionGrab(screen: Vec, cam: Camera): Handle | 'move' | null {
+    const b = boundsOfObjects(selectedObjects());
+    if (!b) return null;
+    const tl = worldToScreen(b, cam);
     const br = worldToScreen({ x: b.x + b.w, y: b.y + b.h }, cam);
-    const corners: Array<{ h: Handle; p: Vec }> = [
-      { h: 'nw', p: tl },
-      { h: 'ne', p: { x: br.x, y: tl.y } },
-      { h: 'sw', p: { x: tl.x, y: br.y } },
-      { h: 'se', p: br },
-    ];
-    for (const corner of corners) {
-      if (Math.abs(screen.x - corner.p.x) <= 9 && Math.abs(screen.y - corner.p.y) <= 9) return corner.h;
+    const near = (outward: number, side: number) => outward <= 12 && outward >= -Math.min(12, side / 3);
+    // Corners reach less far into a small box, so it can still be moved.
+    const x = near(tl.x - screen.x, br.x - tl.x) ? 'w' : near(screen.x - br.x, br.x - tl.x) ? 'e' : null;
+    const y = near(tl.y - screen.y, br.y - tl.y) ? 'n' : near(screen.y - br.y, br.y - tl.y) ? 's' : null;
+    if (x && y) return `${y}${x}`;
+    return pointInBounds(screen, expandBounds(normalizeBounds(tl.x, tl.y, br.x, br.y), 5)) ? 'move' : null;
+  }
+
+  /** A selection dragged by one corner. A lone shape or picture takes any shape; the rest keeps its proportions. */
+  function resized({ handle, originals }: Extract<Gesture, { kind: 'resize' }>, to: Vec): SceneObject[] {
+    const { layout, pageCount, camera } = useEditor.getState();
+    const [only] = originals;
+    if (originals.length === 1 && (only.type === 'shape' || only.type === 'image')) {
+      return [resizeObject(only, handle, onStartPage({ x: only.x, y: only.y }, to))];
     }
-    return null;
+    const b = boundsOfObjects(originals)!;
+    const { held, fixed } = handleCorners(b, handle);
+    const [dx, dy] = [held.x - fixed.x, held.y - fixed.y];
+    const page = layout === 'infinite' ? -1 : pageIndexAt({ x: b.x + b.w / 2, y: b.y + b.h / 2 }, pageCount);
+    let most = Infinity;
+    if (page !== -1) {
+      const p = pageRect(page);
+      const roomX = dx < 0 ? fixed.x - p.x : p.x + p.w - fixed.x;
+      const roomY = dy < 0 ? fixed.y - p.y : p.y + p.h - fixed.y;
+      most = Math.max(1, Math.min(roomX / b.w, roomY / b.h));
+    }
+    const least = Math.min(1, 16 / camera.zoom / Math.max(b.w, b.h));
+    // How far along the box's diagonal the pointer is.
+    const k = clamp(((to.x - fixed.x) * dx + (to.y - fixed.y) * dy) / (dx * dx + dy * dy), least, most);
+    return originals.map((o) => scaleObject(o, fixed, k));
   }
 
   /** The first change of an erase saves an undo step; the rest of the drag joins it. */
@@ -527,8 +551,10 @@ export function CanvasStage() {
     // Likely the writing hand: it may only join a second finger in a pinch.
     if (e.pointerType === 'touch' && e.timeStamp - penAt.current < PALM_MS) return;
 
-    // Unless fingers draw, one finger moves the page.
-    if (e.button === 1 || st.tool === 'hand' || spaceDown.current || (e.pointerType === 'touch' && st.touchDraw === false)) {
+    const grabbed = st.tool === 'select' ? selectionGrab(screen, st.camera) : null;
+    const fingerPans = e.pointerType === 'touch' && st.touchDraw === false;
+    // Unless fingers draw, one finger moves the page, or the selection when it is on it.
+    if (e.button === 1 || st.tool === 'hand' || spaceDown.current || (fingerPans && !grabbed)) {
       gesture.current = { kind: 'pan', start: screen, camera: st.camera };
       return;
     }
@@ -541,20 +567,16 @@ export function CanvasStage() {
 
     switch (st.tool) {
       case 'select': {
-        const single = st.selectedIds.length === 1 ? st.objects.find((o) => o.id === st.selectedIds[0]) : undefined;
-        if (single) {
-          const handle = handleAt(single, screen, st.camera);
-          if (handle) {
-            useEditor.setState({ interacting: true });
-            gesture.current = { kind: 'resize', handle, original: single, pushed: false };
-            return;
-          }
+        if (grabbed && grabbed !== 'move') {
+          const chosen = selectedObjects();
+          const { held } = handleCorners(boundsOfObjects(chosen)!, grabbed);
+          useEditor.setState({ interacting: true });
+          gesture.current = { kind: 'resize', handle: grabbed, originals: chosen, grab: { x: held.x - world.x, y: held.y - world.y }, pushed: false };
+          return;
         }
-        const reach = 5 / st.camera.zoom;
-        const hit = hitTopmost(st.objects, world, reach);
+        const hit = hitTopmost(st.objects, world, 5 / st.camera.zoom);
         // Anywhere in the selection's box drags it, so thin ink need not be hit.
-        const box = e.shiftKey ? null : boundsOfObjects(selectedObjects());
-        const inBox = box !== null && pointInBounds(world, expandBounds(box, reach));
+        const inBox = grabbed === 'move' && !e.shiftKey;
         if (!hit && !inBox) {
           const keep = e.shiftKey ? st.selectedIds : [];
           st.setSelection(keep);
@@ -572,7 +594,7 @@ export function CanvasStage() {
         if (hit && other && !inBox) st.setSelection([hit.id]);
         const originals = selectedObjects();
         useEditor.setState({ interacting: true });
-        gesture.current = { kind: 'move', start: world, originals, pushed: false, tap: other ? (hit ? [hit.id] : []) : undefined };
+        gesture.current = { kind: 'move', start: world, originals, pushed: false, tap: other && !fingerPans ? (hit ? [hit.id] : []) : undefined };
         return;
       }
       case 'pen': {
@@ -785,10 +807,8 @@ export function CanvasStage() {
           st.beginHistory();
           g.pushed = true;
         }
-        const original = g.original;
-        if (original.type !== 'shape' && original.type !== 'image') break;
-        const resized = resizeObject(original, g.handle, onStartPage({ x: original.x, y: original.y }, world));
-        st.setObjectsLive(st.objects.map((o) => (o.id === original.id ? resized : o)));
+        const byId = new Map(resized(g, { x: world.x + g.grab.x, y: world.y + g.grab.y }).map((o) => [o.id, o]));
+        st.setObjectsLive(st.objects.map((o) => byId.get(o.id) ?? o));
         break;
       }
     }

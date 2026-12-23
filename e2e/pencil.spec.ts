@@ -481,3 +481,72 @@ test('a selection moves when dragged from anywhere inside its box, and a tap the
   expect(await selected()).toEqual([]);
   expect((await editor(page)).objects).toEqual(after);
 });
+
+test('a corner resizes the selected ink and text together, keeping proportions, and undo brings it back', async ({ page }) => {
+  await set(page, { camera: { x: 0, y: 0, zoom: 1 }, strokeWidth: 4 });
+  await play(page, [
+    ['down', 'pen', 1, 200, 200], ['move', 'pen', 1, 250, 280], ['move', 'pen', 1, 300, 200], ['up', 'pen', 1, 300, 200],
+    ['down', 'pen', 1, 200, 300], ['move', 'pen', 1, 300, 300], ['up', 'pen', 1, 300, 300],
+  ]);
+  const text = { id: 'words', type: 'text', x: 220, y: 320, w: 60, h: 30, text: 'Hi', fontSize: 24, color: '#1f1f1d', fontFamily: 'sans-serif', bbox: { x: 220, y: 320, w: 60, h: 30 } };
+  const before = [...(await editor(page)).objects, text];
+  await set(page, { objects: before, tool: 'select', selectedIds: before.map((o: any) => o.id) });
+  const box = (objects: any[]) => {
+    const all = objects.map((o) => o.bbox);
+    const [x, y] = [Math.min(...all.map((b) => b.x)), Math.min(...all.map((b) => b.y))];
+    return { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y };
+  };
+  const b = box(before);
+  // A little off the corner: the box must not jump to the pencil.
+  const [x, y] = [b.x + b.w + 4, b.y + b.h + 4];
+  await play(page, [['down', 'pen', 1, x, y], ['move', 'pen', 1, x + b.w / 2, y + b.h / 2], ['move', 'pen', 1, x + b.w, y + b.h], ['up', 'pen', 1, x + b.w, y + b.h]]);
+  const bigger = (await editor(page)).objects;
+  expect(bigger[0].width).toBeCloseTo(8);
+  expect(bigger[2].fontSize).toBeCloseTo(48);
+  expect(bigger[1].points[1].x - bigger[1].points[0].x).toBeCloseTo(200);
+  // Within the pixel of air a stroke's box keeps around it, which does not grow.
+  for (const side of ['x', 'y'] as const) expect(Math.abs(box(bigger)[side] - b[side])).toBeLessThan(2);
+  for (const side of ['w', 'h'] as const) expect(Math.abs(box(bigger)[side] - 2 * b[side])).toBeLessThan(3);
+
+  // Past the opposite corner it stops small instead of turning over.
+  const c = box(bigger);
+  await play(page, [['down', 'pen', 1, c.x + c.w, c.y + c.h], ['move', 'pen', 1, 20, 20], ['up', 'pen', 1, 20, 20]]);
+  const tiny = box((await editor(page)).objects);
+  expect(Math.max(tiny.w, tiny.h)).toBeGreaterThan(10);
+  await page.evaluate(() => { (window as any).editor.getState().undo(); (window as any).editor.getState().undo(); });
+  expect((await editor(page)).objects).toEqual(before);
+});
+
+test('on a page, a resized selection stays on it', async ({ page }) => {
+  await set(page, { layout: 'a4', pageCount: 1, camera: { x: 0, y: 0, zoom: 1 }, strokeWidth: 4 });
+  await play(page, stroke('pen', 1, 400, 300));
+  const { objects } = await editor(page);
+  await set(page, { tool: 'select', selectedIds: [objects[0].id] });
+  const { x, y, w, h } = objects[0].bbox;
+  await play(page, [['down', 'pen', 1, x + w, y + h], ['move', 'pen', 1, x + 1500, y + 700], ['up', 'pen', 1, x + 1500, y + 700]]);
+  const after = (await editor(page)).objects[0].bbox;
+  expect(after.w).toBeGreaterThan(w * 1.5);
+  expect(after.x + after.w).toBeLessThan(794 + 3);
+});
+
+test('a finger moves and resizes the selection after a pencil was used, and pans anywhere else', async ({ page }) => {
+  await set(page, { camera: { x: 0, y: 0, zoom: 1 }, strokeWidth: 4 });
+  await play(page, [...stroke('pen', 1, 300, 300), LATER]);
+  const before = await editor(page);
+  const { id, bbox: b } = before.objects[0];
+  await set(page, { tool: 'select', selectedIds: [id] });
+  await play(page, [['down', 'touch', 2, 340, 312], ['move', 'touch', 2, 390, 342], ['up', 'touch', 2, 390, 342]]);
+  const moved = await editor(page);
+  expect(moved.camera).toEqual(before.camera);
+  expect(moved.objects[0].bbox.x - b.x).toBeCloseTo(50);
+  const [x, y] = [b.x + 50 + b.w, b.y + 30 + b.h];
+  await play(page, [['down', 'touch', 2, x, y], ['move', 'touch', 2, x + b.w, y + b.h], ['up', 'touch', 2, x + b.w, y + b.h]]);
+  expect((await editor(page)).objects[0].width).toBeCloseTo(8);
+  await play(page, [['down', 'touch', 2, 700, 600], ['move', 'touch', 2, 740, 620], ['up', 'touch', 2, 740, 620]]);
+  expect((await editor(page)).camera.x).toBe(before.camera.x + 40);
+
+  // A palm that nudged it is undone when the pencil lands.
+  const kept = (await editor(page)).objects;
+  await play(page, [['down', 'touch', 2, 460, 370], ['move', 'touch', 2, 480, 390], ['down', 'pen', 1, 100, 600], ['up', 'pen', 1, 100, 600], ['up', 'touch', 2, 480, 390]]);
+  expect((await editor(page)).objects).toEqual(kept);
+});

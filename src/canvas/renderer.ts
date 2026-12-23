@@ -1,4 +1,5 @@
 import { INK_COLORS, type Bounds, type Camera, type Paper, type SceneObject, type ShapeObject, type StrokeObject, type TextObject, type ImageObject } from '../db/types';
+import { boundsOfObjects } from './geometry';
 import { getImage } from './images';
 import { pageRect } from './pages';
 import { fontFor, TEXT_LINE_HEIGHT } from './text';
@@ -326,8 +327,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera, dpr: number, vi
   ctx.fill();
 }
 
-function drawSelection(ctx: CanvasRenderingContext2D, object: SceneObject, camera: Camera) {
-  const b = object.bbox;
+function drawSelection(ctx: CanvasRenderingContext2D, b: Bounds, camera: Camera, handles: boolean) {
   const x = b.x * camera.zoom + camera.x;
   const y = b.y * camera.zoom + camera.y;
   const w = b.w * camera.zoom;
@@ -338,7 +338,7 @@ function drawSelection(ctx: CanvasRenderingContext2D, object: SceneObject, camer
   ctx.setLineDash([5, 4]);
   ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
   ctx.setLineDash([]);
-  if (object.type === 'shape' || object.type === 'image') {
+  if (handles) {
     ctx.fillStyle = palette.handle;
     for (const [hx, hy] of [
       [x, y],
@@ -416,7 +416,9 @@ export function renderScene(
   if (opts.draft) drawObject(ctx, opts.draft, scale, opts.onImageLoad);
   ctx.restore();
 
-  for (const obj of opts.selected) drawSelection(ctx, obj, camera);
+  const box = boundsOfObjects(opts.selected);
+  if (opts.selected.length > 1) for (const obj of opts.selected) drawSelection(ctx, obj.bbox, camera, false);
+  if (box) drawSelection(ctx, box, camera, true);
   if (opts.marquee) {
     const m = opts.marquee;
     ctx.save();

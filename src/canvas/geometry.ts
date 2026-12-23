@@ -277,6 +277,32 @@ export function resizeObject(obj: ShapeObject | ImageObject, handle: Handle, to:
   return { ...obj, ...size, bbox };
 }
 
+/** The corner of `b` that a handle holds, and the one across from it. */
+export function handleCorners(b: Bounds, handle: Handle): { held: Vec; fixed: Vec } {
+  const [left, top] = [handle.includes('w'), handle.includes('n')];
+  return {
+    held: { x: left ? b.x : b.x + b.w, y: top ? b.y : b.y + b.h },
+    fixed: { x: left ? b.x + b.w : b.x, y: top ? b.y + b.h : b.y },
+  };
+}
+
+/** Makes an object `k` times as big, thickness included, with `fixed` staying put. */
+export function scaleObject(obj: SceneObject, fixed: Vec, k: number): SceneObject {
+  const at = (p: Vec) => ({ x: fixed.x + (p.x - fixed.x) * k, y: fixed.y + (p.y - fixed.y) * k });
+  if (obj.type === 'stroke') {
+    const points = obj.points.map((p) => ({ ...p, ...at(p) }));
+    const width = obj.width * k;
+    return { ...obj, points, width, bbox: boundsOfPoints(points, width / 2 + 1) };
+  }
+  const box = { ...at(obj), w: obj.w * k, h: obj.h * k };
+  if (obj.type === 'shape') {
+    const strokeWidth = obj.strokeWidth * k;
+    return { ...obj, ...box, strokeWidth, bbox: shapeBBox(box.x, box.y, box.w, box.h, strokeWidth) };
+  }
+  if (obj.type === 'text') return { ...obj, ...box, fontSize: obj.fontSize * k, bbox: box };
+  return { ...obj, ...box, bbox: box };
+}
+
 export function shiftObject(obj: SceneObject, dx: number, dy: number): SceneObject {
   if (dx === 0 && dy === 0) return obj;
   if (obj.type === 'stroke') {
