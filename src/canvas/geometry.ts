@@ -91,7 +91,7 @@ export function boundsIntersect(a: Bounds, b: Bounds): boolean {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
 }
 
-function pointInBounds(p: Vec, b: Bounds): boolean {
+export function pointInBounds(p: Vec, b: Bounds): boolean {
   return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 }
 

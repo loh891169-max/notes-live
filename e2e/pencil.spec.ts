@@ -450,3 +450,34 @@ test('a pencil that bounces draws both strokes, even when the first lift arrives
   expect(objects).toHaveLength(3);
   expect(objects.every((o: any) => o.points.length > 1)).toBe(true);
 });
+
+test('a selection moves when dragged from anywhere inside its box, and a tap there picks what is under it', async ({ page }) => {
+  await set(page, { camera: { x: 0, y: 0, zoom: 1 }, strokeWidth: 2.5 });
+  // A wide V, and a short line inside it that touches neither side.
+  await play(page, [
+    ['down', 'pen', 1, 200, 200], ['move', 'pen', 1, 300, 400], ['move', 'pen', 1, 400, 200], ['up', 'pen', 1, 400, 200],
+    ['down', 'pen', 1, 280, 220], ['move', 'pen', 1, 320, 220], ['up', 'pen', 1, 320, 220],
+  ]);
+  const [v, line] = (await editor(page)).objects;
+  await set(page, { tool: 'select', selectedIds: [v.id] });
+  const selected = () => page.evaluate(() => (window as any).editor.getState().selectedIds);
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await play(page, [['down', 'pen', 1, x, y], ['move', 'pen', 1, x + dx, y + dy], ['up', 'pen', 1, x + dx, y + dy]]);
+    const { objects } = await editor(page);
+    expect(objects[1]).toEqual(line);
+    expect(await selected()).toEqual([v.id]);
+    return [objects[0].bbox.x - v.bbox.x, objects[0].bbox.y - v.bbox.y].map(Math.round);
+  };
+
+  // From on top of the line, which is not selected, then back from empty space.
+  expect(await drag(300, 220, 50, -30)).toEqual([50, -30]);
+  expect(await drag(300, 260, -50, 30)).toEqual([0, 0]);
+  const after = (await editor(page)).objects;
+
+  await play(page, [['down', 'pen', 1, 318, 220], ['up', 'pen', 1, 318, 220]]);
+  expect(await selected()).toEqual([line.id]);
+  await set(page, { selectedIds: [v.id] });
+  await play(page, [['down', 'pen', 1, 300, 280], ['up', 'pen', 1, 300, 280]]);
+  expect(await selected()).toEqual([]);
+  expect((await editor(page)).objects).toEqual(after);
+});

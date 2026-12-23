@@ -12,6 +12,7 @@ import { useEditor } from '../../state/editor';
 import { useTheme } from '../../state/theme';
 import {
   boundsIntersect,
+  boundsOfObjects,
   boundsOfPoints,
   clamp,
   eraserHits,
@@ -20,6 +21,7 @@ import {
   type Handle,
   makeShape,
   normalizeBounds,
+  pointInBounds,
   resizeObject,
   screenToWorld,
   shiftObject,
@@ -55,7 +57,8 @@ type Gesture =
   | { kind: 'erase-object'; last: Vec; pushed: boolean }
   | { kind: 'erase-pixel'; last: Vec; pushed: boolean }
   | { kind: 'marquee'; start: Vec; end: Vec; keep: string[] }
-  | { kind: 'move'; start: Vec; originals: SceneObject[]; pushed: boolean }
+  /** `tap` is what to select if it lifts without moving. */
+  | { kind: 'move'; start: Vec; originals: SceneObject[]; pushed: boolean; tap?: string[] }
   | { kind: 'resize'; handle: Handle; original: SceneObject; pushed: boolean };
 
 export function CanvasStage() {
@@ -547,24 +550,29 @@ export function CanvasStage() {
             return;
           }
         }
-        const hit = hitTopmost(st.objects, world, 5 / st.camera.zoom);
-        if (!hit) {
+        const reach = 5 / st.camera.zoom;
+        const hit = hitTopmost(st.objects, world, reach);
+        // Anywhere in the selection's box drags it, so thin ink need not be hit.
+        const box = e.shiftKey ? null : boundsOfObjects(selectedObjects());
+        const inBox = box !== null && pointInBounds(world, expandBounds(box, reach));
+        if (!hit && !inBox) {
           const keep = e.shiftKey ? st.selectedIds : [];
           st.setSelection(keep);
           gesture.current = { kind: 'marquee', start: world, end: world, keep };
           return;
         }
-        if (e.shiftKey) {
+        if (hit && e.shiftKey) {
           const ids = st.selectedIds.includes(hit.id)
             ? st.selectedIds.filter((id) => id !== hit.id)
             : [...st.selectedIds, hit.id];
           st.setSelection(ids);
           return;
         }
-        if (!st.selectedIds.includes(hit.id)) st.setSelection([hit.id]);
+        const other = !hit || !st.selectedIds.includes(hit.id);
+        if (hit && other && !inBox) st.setSelection([hit.id]);
         const originals = selectedObjects();
         useEditor.setState({ interacting: true });
-        gesture.current = { kind: 'move', start: world, originals, pushed: false };
+        gesture.current = { kind: 'move', start: world, originals, pushed: false, tap: other ? (hit ? [hit.id] : []) : undefined };
         return;
       }
       case 'pen': {
@@ -822,6 +830,8 @@ export function CanvasStage() {
           st.addObject(g.shape);
         }
         draft.current = null;
+      } else if (g.kind === 'move' && g.tap && !g.pushed && st.tool === 'select') {
+        st.setSelection(g.tap);
       }
     }
     gesture.current = null;
