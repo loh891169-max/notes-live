@@ -1,15 +1,21 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { clamp } from '../../canvas/geometry';
+import { useEffect, useRef, useState, type Dispatch, type PointerEvent, type SetStateAction } from 'react';
+import { clamp, pinchPicture, type PictureView } from '../../canvas/geometry';
 import { getAsset } from '../../db/db';
-import type { AssetRecord } from '../../db/types';
+import type { AssetRecord, Vec } from '../../db/types';
 import { storeImage } from '../../lib/insertImage';
 import { useEditor } from '../../state/editor';
 import { Icon } from '../Icon';
 
 const HEAD = 44;
+/** Both sides together. */
+const BORDER = 2;
 const MARGIN = 8;
 /** Room for the header's title and buttons. */
 const MIN_W = 180;
+const MIN_H = 130;
+/** The picture's longest side on screen. */
+const MIN_SIDE = 40;
+const MAX_SIDE = 20000;
 
 /**
  * A picture to look at while drawing, in a window that floats over the canvas. Stays mounted while closed, to keep its place.
@@ -19,8 +25,11 @@ export function ReferenceWindow({ notebookId, open, onClose }: { notebookId: str
   const view = useEditor((s) => s.viewport);
   const [picture, setPicture] = useState<AssetRecord>();
   const [url, setUrl] = useState<string>();
-  const [box, setBox] = useState({ x: 12, y: 12, w: 280 });
-  const drag = useRef<{ id: number; resize: boolean; px: number; py: number; from: typeof box } | null>(null);
+  // No height until it is resized: it takes the picture's shape.
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h?: number }>({ x: 12, y: 12, w: 280 });
+  // Unset while the whole picture is fitted to the window.
+  const [pictureView, setPictureView] = useState<PictureView>();
+  const drag = useRef<{ id: number; resize: boolean; px: number; py: number; from: { x: number; y: number; w: number; h: number } } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   // Not a picture object's id, so it is never drawn, exported or uploaded. Deleting the notebook deletes it.
   const assetId = `reference-${notebookId}`;
@@ -40,22 +49,23 @@ export function ReferenceWindow({ notebookId, open, onClose }: { notebookId: str
 
   if (!open) return null;
 
-  // The window takes the picture's shape, unless that is too narrow for the header. Fitted here, so it also stays inside when the screen turns.
-  const ratio = picture ? picture.h / picture.w : 0.75;
-  const w = Math.max(MIN_W, Math.min(box.w, view.w - 2 * MARGIN, (view.h - 2 * MARGIN - HEAD) / ratio));
-  const h = Math.min(HEAD + w * ratio, view.h - 2 * MARGIN);
+  // Fitted here, so it also stays inside when the screen turns.
+  const w = clamp(box.w, MIN_W, view.w - 2 * MARGIN);
+  const h = clamp(box.h ?? HEAD + BORDER + (w - BORDER) * (picture ? picture.h / picture.w : 0.75), MIN_H, view.h - 2 * MARGIN);
   const x = clamp(box.x, MARGIN, view.w - w - MARGIN);
   const y = clamp(box.y, MARGIN, view.h - h - MARGIN);
 
   async function attach(file?: File) {
     const stored = file && (await storeImage(file, assetId));
-    if (stored) setPicture(stored);
+    if (!stored) return;
+    setPicture(stored);
+    setPictureView(undefined);
   }
 
   const dragging = (resize: boolean) => ({
     onPointerDown(e: PointerEvent<HTMLDivElement>) {
       if (e.button !== 0 || (e.target as Element).closest('button')) return;
-      drag.current = { id: e.pointerId, resize, px: e.clientX, py: e.clientY, from: { x, y, w } };
+      drag.current = { id: e.pointerId, resize, px: e.clientX, py: e.clientY, from: { x, y, w, h } };
       e.currentTarget.setPointerCapture(e.pointerId);
     },
     onPointerMove(e: PointerEvent<HTMLDivElement>) {
@@ -63,9 +73,8 @@ export function ReferenceWindow({ notebookId, open, onClose }: { notebookId: str
       if (d?.id !== e.pointerId) return;
       const dx = e.clientX - d.px;
       const dy = e.clientY - d.py;
-      // Resizing follows the pointer along the picture's diagonal.
-      if (d.resize) setBox({ ...d.from, w: d.from.w + (dx + dy * ratio) / (1 + ratio * ratio) });
-      else setBox({ ...d.from, x: d.from.x + dx, y: d.from.y + dy });
+      if (d.resize) setBox({ ...d.from, w: d.from.w + dx, h: d.from.h + dy });
+      else setBox((b) => ({ ...b, x: d.from.x + dx, y: d.from.y + dy }));
     },
     onLostPointerCapture(e: PointerEvent<HTMLDivElement>) {
       if (drag.current?.id === e.pointerId) drag.current = null;
@@ -95,7 +104,7 @@ export function ReferenceWindow({ notebookId, open, onClose }: { notebookId: str
         </button>
       </div>
       {picture ? (
-        <img src={url} alt="Reference" draggable={false} />
+        <Picture picture={picture} url={url} w={w - BORDER} h={h - HEAD - BORDER} view={pictureView} setView={setPictureView} />
       ) : (
         <button className="reference-add" onClick={() => fileRef.current?.click()}>
           <Icon name="image" size={24} />
@@ -114,5 +123,89 @@ export function ReferenceWindow({ notebookId, open, onClose }: { notebookId: str
         }}
       />
     </section>
+  );
+}
+
+interface PictureProps {
+  picture: AssetRecord;
+  url?: string;
+  w: number;
+  h: number;
+  view?: PictureView;
+  setView: Dispatch<SetStateAction<PictureView | undefined>>;
+}
+
+/** The picture behind the window's opening: drag, zoom and turn it freely. */
+function Picture({ picture, url, w, h, view, setView }: PictureProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const pointers = useRef(new Map<number, Vec>());
+  const zoom = Math.min(w / picture.w, h / picture.h);
+  const fitted = { x: (w - picture.w * zoom) / 2, y: (h - picture.h * zoom) / 2, zoom, angle: 0 };
+  const { x, y, zoom: scale, angle } = view ?? fitted;
+
+  function change(from: Vec, to: Vec, factor = 1, turn = 0) {
+    const side = Math.max(picture.w, picture.h);
+    setView((now = fitted) => {
+      const next = clamp(now.zoom * factor, MIN_SIDE / side, MAX_SIDE / side);
+      return pinchPicture(now, from, to, next / now.zoom, turn);
+    });
+  }
+
+  function point(e: { clientX: number; clientY: number }): Vec {
+    const rect = ref.current!.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  // As on the canvas: zoom with ctrl/cmd (trackpad pinch), pan otherwise. React's own wheel listener cannot stop the page zooming.
+  useEffect(() => {
+    const el = ref.current!;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const at = point(e);
+      if (e.ctrlKey || e.metaKey) change(at, at, Math.exp(-e.deltaY * 0.0018));
+      else change(at, { x: at.x - e.deltaX, y: at.y - e.deltaY });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  });
+
+  function onPointerMove(e: PointerEvent<HTMLDivElement>) {
+    const held = pointers.current;
+    if (!held.has(e.pointerId)) return;
+    const [a, b] = held.values();
+    held.set(e.pointerId, point(e));
+    const [c, d] = held.values();
+    if (b) {
+      const factor = Math.max(1, Math.hypot(d.x - c.x, d.y - c.y)) / Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+      const turn = Math.atan2(d.y - c.y, d.x - c.x) - Math.atan2(b.y - a.y, b.x - a.x);
+      change({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { x: (c.x + d.x) / 2, y: (c.y + d.y) / 2 }, factor, turn);
+    } else if (e.shiftKey) {
+      const middle = { x: w / 2, y: h / 2 };
+      change(middle, middle, 1, Math.atan2(c.y - middle.y, c.x - middle.x) - Math.atan2(a.y - middle.y, a.x - middle.x));
+    } else change(a, c);
+  }
+
+  return (
+    <div
+      ref={ref}
+      className="reference-view"
+      onPointerDown={(e) => {
+        if (e.button !== 0 || (e.target as Element).closest('button')) return;
+        pointers.current.set(e.pointerId, point(e));
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={onPointerMove}
+      onLostPointerCapture={(e) => pointers.current.delete(e.pointerId)}
+    >
+      <img
+        src={url}
+        alt="Reference"
+        draggable={false}
+        style={{ width: picture.w, height: picture.h, transform: `translate(${x}px, ${y}px) rotate(${angle}rad) scale(${scale})` }}
+      />
+      <button className="icon-btn reference-reset" onClick={() => setView(undefined)} aria-label="Reset picture" title="Reset picture">
+        <Icon name="fit" size={16} />
+      </button>
+    </div>
   );
 }
