@@ -406,3 +406,47 @@ test('a finger whose lift was missed does not turn the next one into a pinch', a
   await send('move', 5, 700, 400, false);
   expect((await editor(page)).camera.zoom).toBeCloseTo(before.zoom * 2);
 });
+
+test('pencil samples that arrive late or twice do not make the line double back', async ({ page }) => {
+  await set(page, { smoothing: 0, strokeWidth: 2.5, camera: { x: 0, y: 0, zoom: 6.32 } });
+  await page.evaluate(async () => {
+    const canvas = document.querySelector('.scene-canvas')!;
+    const box = canvas.getBoundingClientRect();
+    const event = (type: string, i: number) =>
+      new PointerEvent(`pointer${type}`, {
+        pointerType: 'pen', pointerId: 1, pressure: 0.3, bubbles: true, cancelable: true,
+        clientX: box.x + 100 + i * 12, clientY: box.y + 500 - i * 8 + (i * i) / 12,
+      });
+    canvas.dispatchEvent(event('down', 0));
+    let before: PointerEvent[] = [];
+    for (let i = 1; i <= 40; i += 4) {
+      const batch: PointerEvent[] = [];
+      for (let k = i; k < i + 4; k++) {
+        await new Promise((done) => setTimeout(done, 4));
+        batch.push(event('move', k));
+      }
+      const move = event('move', i + 3);
+      // Each batch starts with the one before it again.
+      const all = [...before, ...batch];
+      move.getCoalescedEvents = () => all;
+      canvas.dispatchEvent(move);
+      before = batch;
+    }
+    canvas.dispatchEvent(event('up', 40));
+  });
+  const xs = (await editor(page)).objects[0].points.map((p: { x: number }) => p.x);
+  expect(xs.length).toBeGreaterThan(3);
+  expect(xs).toEqual([...xs].sort((a, b) => a - b));
+});
+
+test('a pencil that bounces draws both strokes, even when the first lift arrives late or never', async ({ page }) => {
+  await play(page, [
+    ['down', 'pen', 1, 200, 200], ['move', 'pen', 1, 240, 220],
+    ['down', 'pen', 2, 250, 220], ['up', 'pen', 1, 240, 220], ['move', 'pen', 2, 300, 240],
+    // The second lift never arrives.
+    ...stroke('pen', 3, 200, 400),
+  ]);
+  const { objects } = await editor(page);
+  expect(objects).toHaveLength(3);
+  expect(objects.every((o: any) => o.points.length > 1)).toBe(true);
+});

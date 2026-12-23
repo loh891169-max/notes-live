@@ -50,7 +50,7 @@ const HOLD_MS = 500;
 
 type Gesture =
   | { kind: 'pan'; start: Vec; camera: Camera }
-  | { kind: 'draw'; stroke: StrokeObject; tip?: Vec; raw?: StrokeObject }
+  | { kind: 'draw'; stroke: StrokeObject; at: number; tip?: Vec; raw?: StrokeObject }
   | { kind: 'shape'; shape: ShapeObject; start: Vec }
   | { kind: 'erase-object'; last: Vec; pushed: boolean }
   | { kind: 'erase-pixel'; last: Vec; pushed: boolean }
@@ -454,6 +454,14 @@ export function CanvasStage() {
         useEditor.setState({ interacting: false });
       }
     }
+    if (e.pointerType === 'pen') {
+      // There is one pencil, so the last stroke is over. When it bounces, that lift can come after this landing, or never.
+      for (const [id, p] of pointers.current) {
+        if (p.type !== 'pen') continue;
+        pointers.current.delete(id);
+        endGesture();
+      }
+    }
     const held = Array.from(pointers.current.values());
     if (e.pointerType === 'touch') {
       if (palms.current.size || held.some((p) => p.type === 'pen') || e.timeStamp - penAt.current < AFTER_PEN_MS) {
@@ -569,7 +577,7 @@ export function CanvasStage() {
           bbox: { x: world.x, y: world.y, w: 0, h: 0 },
         };
         draft.current = stroke;
-        const g: Gesture = { kind: 'draw', stroke };
+        const g: Gesture = { kind: 'draw', stroke, at: e.timeStamp };
         gesture.current = g;
         holdStill(g, screen);
         schedule();
@@ -676,6 +684,9 @@ export function CanvasStage() {
         const events = batch.length ? batch : [native];
         const rect = canvasRef.current!.getBoundingClientRect();
         for (const ev of events) {
+          // Safari can send samples late or twice, and going back to them would double the line over itself.
+          if (ev.timeStamp < g.at) continue;
+          g.at = ev.timeStamp;
           // Compared with the newest point, so a burst of coalesced samples cannot pile up jitter.
           const last = g.stroke.points[g.stroke.points.length - 1];
           const p = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
@@ -782,9 +793,15 @@ export function CanvasStage() {
     if (e.pointerType === 'pen') penAt.current = e.timeStamp;
     // The system took this touch back, usually because it was a palm.
     if (e.type === 'pointercancel' && e.pointerType === 'touch') cancelGesture();
-    if (useEditor.getState().interacting) useEditor.setState({ interacting: false });
     if (pointers.current.size < 2) pinch.current = null;
+    endGesture();
+    updateEraserCursor(screenPoint(e));
+    schedule();
+  }
 
+  /** Finishes what the pointer was doing, keeping what it drew. */
+  function endGesture() {
+    if (useEditor.getState().interacting) useEditor.setState({ interacting: false });
     const st = useEditor.getState();
     const g = gesture.current;
     if (g) {
@@ -808,8 +825,6 @@ export function CanvasStage() {
       }
     }
     gesture.current = null;
-    updateEraserCursor(screenPoint(e));
-    schedule();
   }
 
   function onDoubleClick(e: ReactMouseEvent<HTMLCanvasElement>) {
