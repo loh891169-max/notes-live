@@ -1052,8 +1052,8 @@ textarea:focus-visible {
 
 .width-btn.active,
 .mini-btn.active {
-  background: rgba(30, 29, 26, 0.09);
-  color: var(--ink);
+  background: var(--accent);
+  color: #fbfaf6;
 }
 
 .zoom-controls {
@@ -1520,8 +1520,7 @@ textarea:focus-visible {
   color: var(--ink-soft);
 }
 
-[data-theme='dark'] :is(.btn.ghost, .icon-btn, .back-btn, .tool-btn:not(.active):not(:disabled), .zoom-btn, .zoom-value, .mini-btn):hover,
-[data-theme='dark'] .mini-btn.active,
+[data-theme='dark'] :is(.btn.ghost, .icon-btn, .back-btn, .tool-btn:not(.active):not(:disabled), .zoom-btn, .zoom-value, .mini-btn:not(.active)):hover,
 [data-theme='dark'] .tool-btn.on,
 [data-theme='dark'] .icon-btn[aria-pressed='true'],
 [data-theme='dark'] .notebook-title:hover {
