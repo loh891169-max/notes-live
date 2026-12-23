@@ -1,3 +1,0 @@
-# File names in assets/ change with their content, so browsers can keep them.
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable

@@ -90,3 +90,22 @@ for (const way of ['the back button', 'swiping back']) {
     await expect.poll(() => storedTexts(page, notebookId)).toEqual(['half a thou']);
   });
 }
+
+test('an import that does not fit says storage is full, and a wrong file says which to choose', async ({ page }) => {
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  const notebook = { id: 'notebook-1', title: 'Big', color: '#c96f5c', createdAt: 1, updatedAt: 1, objectCount: 0 };
+  const open = (data: unknown) =>
+    page.locator('.library-head input[type=file]').setInputFiles({
+      name: 'Big.notes.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(data)),
+    });
+  await open({ format: 'notes-live', version: 1, notebook, assets: [] });
+  await expect(page.locator('.error-banner')).toContainText('Storage is full');
+  await open({});
+  await expect(page.locator('.error-banner')).toContainText('Choose a .notes.json file');
+});

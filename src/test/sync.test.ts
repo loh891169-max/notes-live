@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotebookRecord, SceneData } from '../db/types';
-import { download, listRemote, upload } from '../lib/sync';
+import { connect, download, listRemote, loadSettings, upload } from '../lib/sync';
 
 const ID = 'notebook-1';
 const settings = { token: 't', repo: 'me/notes' };
@@ -17,6 +17,7 @@ vi.mock('../db/db', () => ({
 
 let files: Map<string, { sha: string; text: string }>;
 let failDelete: boolean;
+let isPrivate: boolean;
 /** Runs while a file is being fetched. */
 let whileReading: () => void;
 let shas: number;
@@ -26,7 +27,7 @@ const reply = (status: number, body: unknown) => new Response(typeof body === 's
 /** Follows GitHub's rules: replacing or deleting a file needs its current sha. */
 async function github(url: string, init: RequestInit): Promise<Response> {
   const path = decodeURIComponent(new URL(url).pathname).replace('/repos/me/notes', '');
-  if (path === '') return reply(200, { private: true, permissions: { push: true } });
+  if (path === '') return reply(200, { private: isPrivate, permissions: { push: true } });
   if (path === '/contents/notebooks') {
     return reply(200, [...files].map(([p, f]) => ({ path: p, name: p.split('/')[1], sha: f.sha })));
   }
@@ -54,6 +55,7 @@ const titles = () => [...files.values()].map((f) => JSON.parse(f.text).notebook.
 beforeEach(() => {
   files = new Map();
   failDelete = false;
+  isPrivate = true;
   whileReading = () => {};
   shas = 0;
   no.mockClear();
@@ -67,6 +69,22 @@ beforeEach(() => {
   vi.stubGlobal('fetch', github);
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe('a public repository', () => {
+  beforeEach(() => {
+    isPrivate = false;
+  });
+
+  it('is not connected to', async () => {
+    await expect(connect(settings)).rejects.toThrow('public');
+    expect(loadSettings()).toBeNull();
+  });
+
+  it('gets no notebook, such as when it was made public after connecting', async () => {
+    await expect(upload(settings, ID, yes)).rejects.toThrow('public');
+    expect(files.size).toBe(0);
+  });
+});
 
 describe('upload', () => {
   it('moves the file when the notebook is renamed', async () => {

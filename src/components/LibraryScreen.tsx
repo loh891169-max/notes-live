@@ -46,10 +46,14 @@ export function LibraryScreen() {
   const picker = useRef<HTMLInputElement>(null);
   const [github, setGithub] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // A ref, as state may lag behind a quick second tap.
+  const uploading = useRef(false);
 
   async function sendToGitHub(notebook: NotebookRecord) {
     const settings = loadSettings();
     if (!settings) return setGithub(true);
+    if (uploading.current) return;
+    uploading.current = true;
     setError(null);
     setMessage(`Uploading "${notebook.title}"…`);
     try {
@@ -59,6 +63,8 @@ export function LibraryScreen() {
       console.error(err);
       setMessage(null);
       setError(`Could not upload "${notebook.title}". ${(err as Error).message}`);
+    } finally {
+      uploading.current = false;
     }
   }
 
@@ -69,7 +75,10 @@ export function LibraryScreen() {
       setError(null);
     } catch (err) {
       console.error(err);
-      setError(`Could not import "${file.name}". Choose a .notes.json file exported from Notes Live.`);
+      const full = (err as Error).name === 'QuotaExceededError';
+      setError(
+        `Could not import "${file.name}". ${full ? 'Storage is full: free up space, then try again.' : 'Choose a .notes.json file exported from Notes Live.'}`,
+      );
     }
   }
 
