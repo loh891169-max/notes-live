@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { exportNotebook, importNotebook } from '../lib/backup';
 import { deleteNotebook, listNotebooks, putNotebook, updateNotebook } from '../db/db';
 import { defaultPattern, NOTEBOOK_COLORS, PAGE_SIZES, UNTITLED, type Layout, type NotebookRecord, type PageSize, type Paper } from '../db/types';
@@ -345,6 +345,9 @@ function NotebookDialog({
   onSubmit: (title: string, color: string, layout: Layout, paper: Paper) => void;
 }) {
   const [name, setName] = useState(initialTitle);
+  const nameRef = useRef<HTMLInputElement>(null);
+  // Not autoFocus, which Preact leaves to the browser. A layout effect runs before Modal picks something to focus.
+  useLayoutEffect(() => nameRef.current?.focus(), []);
   const [color, setColor] = useState(initialColor);
   const [layout, setLayout] = useState<Layout>('infinite');
   const [look, setLook] = useState<Partial<Paper>>({});
@@ -370,7 +373,7 @@ function NotebookDialog({
       <label className="field">
         <span>Name</span>
         <input
-          autoFocus
+          ref={nameRef}
           value={name}
           placeholder={UNTITLED}
           maxLength={80}

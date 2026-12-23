@@ -766,11 +766,10 @@ textarea:focus-visible {
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 15px;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--card);
   box-shadow:
     0 12px 30px -16px rgba(30, 29, 26, 0.42),
     0 1px 3px rgba(30, 29, 26, 0.06);
-  backdrop-filter: blur(10px);
   transform: translateX(-50%);
 }
 
@@ -964,9 +963,8 @@ textarea:focus-visible {
   padding: 7px 11px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.95);
+  background: var(--card);
   box-shadow: 0 10px 24px -16px rgba(30, 29, 26, 0.38);
-  backdrop-filter: blur(10px);
   transform: translateX(-50%);
 }
 
@@ -1067,9 +1065,8 @@ textarea:focus-visible {
   padding: 5px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--card);
   box-shadow: 0 10px 24px -16px rgba(30, 29, 26, 0.38);
-  backdrop-filter: blur(10px);
 }
 
 .object-count {
