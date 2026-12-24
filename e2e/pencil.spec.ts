@@ -31,17 +31,18 @@ const editor = (page: Page) =>
 const set = (page: Page, state: object) => page.evaluate((s) => (window as any).editor.setState(s), state);
 
 /** Sends a made-up touch event to the middle of `target`, and says whether the page cancelled it. */
-const touch = (target: Locator, type: string, touchType: 'stylus' | 'direct') =>
+const touch = (target: Locator, type: string, touchType: 'stylus' | 'direct', fingers = 1) =>
   target.evaluate(
-    (el, [type, touchType]) => {
+    (el, [type, touchType, fingers]) => {
       const box = el.getBoundingClientRect();
       const e = new Event(type, { bubbles: true, cancelable: true });
       const changedTouches = [{ touchType, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }];
       Object.defineProperty(e, 'changedTouches', { value: changedTouches });
+      Object.defineProperty(e, 'targetTouches', { value: { length: fingers } });
       el.dispatchEvent(e);
       return e.defaultPrevented;
     },
-    [type, touchType],
+    [type, touchType, fingers] as const,
   );
 
 const stroke = (pointer: 'pen' | 'touch', id: number, x: number, y: number): Step[] => [
@@ -643,4 +644,68 @@ test('dots, bounces, strokes and other tools are not a double tap', async ({ pag
   await set(page, { tool: 'select' });
   await play(page, [...tapAt(200, 400), 100, ...tapAt(200, 400)]);
   expect((await editor(page)).tool).toBe('select');
+});
+
+/** A tap with several fingers, which land and lift one after the other. */
+const fingerTap = (count: number, dx = 0): Step[] => {
+  const each = (type: 'down' | 'move' | 'up', dx = 0) =>
+    Array.from({ length: count }, (_, i): Step => [type, 'touch', 10 + i, 300 + i * 70 + dx, 400]);
+  return [...each('down'), 40, ...each('move', 2 + dx), ...each('up', 2 + dx)];
+};
+
+test('a tap with two fingers undoes and with three redoes, whatever the tool', async ({ page }) => {
+  // Across where the first finger lands, so an eraser's first finger hits it.
+  await play(page, [...stroke('pen', 1, 280, 400), ...stroke('pen', 1, 280, 400), LATER]);
+  const before = await editor(page);
+  for (const touchDraw of [true, false]) {
+    for (const tool of ['pen', 'eraser-object', 'eraser-pixel', 'select', 'shape', 'text', 'hand']) {
+      await set(page, { tool, touchDraw });
+      await play(page, fingerTap(2));
+      expect((await editor(page)).objects, `${tool} undo`).toEqual(before.objects.slice(0, 1));
+      await play(page, fingerTap(2));
+      expect((await editor(page)).objects, `${tool} undo twice`).toEqual([]);
+      await play(page, [...fingerTap(3), ...fingerTap(3)]);
+      const after = await editor(page);
+      expect(after.objects, `${tool} redo`).toEqual(before.objects);
+      expect(after.camera).toEqual(before.camera);
+      await expect(page.locator('.canvas-wrap textarea')).toHaveCount(0);
+    }
+  }
+});
+
+test('a tap while typing counts every finger: three keep the text, two undo it', async ({ page }) => {
+  for (const [fingers, left] of [[3, 1], [2, 0]] as const) {
+    await set(page, { tool: 'text', touchDraw: true, objects: [], past: [], future: [] });
+    await play(page, [['down', 'touch', 2, 300, 200], ['up', 'touch', 2, 300, 200]]);
+    const box = page.locator('.canvas-wrap textarea');
+    await expect(box).toBeFocused();
+    await box.fill('hello');
+    await play(page, fingerTap(fingers));
+    expect((await editor(page)).objects).toHaveLength(left);
+    await expect(box).toHaveCount(0);
+  }
+});
+
+test('a pencil landing right after a redo keeps it', async ({ page }) => {
+  await play(page, [...stroke('pen', 1, 200, 200), LATER, ...fingerTap(2), ...fingerTap(3), 50, ...stroke('pen', 1, 200, 300)]);
+  expect((await editor(page)).objects).toHaveLength(2);
+});
+
+test('a pinch, a long press, one finger and a palm do not undo', async ({ page }) => {
+  await play(page, stroke('pen', 1, 200, 200));
+  // Two parts of the palm, soon after the pencil.
+  await play(page, [200, ...fingerTap(2), LATER]);
+  expect((await editor(page)).objects).toHaveLength(1);
+  await play(page, [...fingerTap(2, 30), ...fingerTap(1)]);
+  await play(page, [['down', 'touch', 2, 300, 400], ['down', 'touch', 3, 400, 400], 500, ['up', 'touch', 2, 300, 400], ['up', 'touch', 3, 400, 400]]);
+  expect((await editor(page)).objects).toHaveLength(1);
+});
+
+test('a tap with several fingers is kept from iPadOS, which would show its undo bar', async ({ page }) => {
+  const canvas = page.locator('.scene-canvas');
+  expect(await touch(canvas, 'touchstart', 'direct', 3)).toBe(true);
+  // The last finger to lift leaves none.
+  expect(await touch(canvas, 'touchend', 'direct', 0)).toBe(true);
+  expect(await touch(canvas, 'touchstart', 'direct', 1)).toBe(false);
+  expect(await touch(canvas, 'touchend', 'direct', 0)).toBe(false);
 });

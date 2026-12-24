@@ -56,6 +56,9 @@ const DOUBLE_TAP_MS = 350;
 const DOUBLE_TAP_PX = 8;
 /** A second landing sooner than this is the pencil bouncing. */
 const BOUNCE_MS = 50;
+/** Fingers that all lift this soon, each within this many screen px of where it landed, are a tap: two undo, three redo. */
+const FINGER_TAP_MS = 350;
+const FINGER_TAP_PX = 10;
 
 type Gesture =
   | { kind: 'pan'; start: Vec; camera: Camera }
@@ -91,8 +94,16 @@ export function CanvasStage() {
   const lastEraser = useRef<'eraser-object' | 'eraser-pixel'>('eraser-object');
   /** Ignored touches that are still on the screen. */
   const palms = useRef(new Set<number>());
-  /** When the first finger landed, and the page at that moment. */
-  const touchStart = useRef<{ at: number; camera: Camera; objects: SceneObject[] } | null>(null);
+  /** When the first finger landed, and the page at that moment. `down` is where each finger still down landed; `fingers` counts them all. */
+  const touchStart = useRef<
+    | (Pick<ReturnType<typeof useEditor.getState>, 'camera' | 'objects' | 'past' | 'future'> & {
+        at: number;
+        down: Map<number, Vec>;
+        fingers: number;
+        moved: boolean;
+      })
+    | null
+  >(null);
   const pinch = useRef<{ dist: number; center: Vec; camera: Camera } | null>(null);
   const editingRef = useRef<EditingText | null>(null);
   const drawRef = useRef<() => void>(() => undefined);
@@ -227,9 +238,16 @@ export function CanvasStage() {
   useEffect(() => {
     const area = canvasRef.current?.closest<HTMLElement>('.canvas-area');
     if (!area) return;
+    let several = false;
     const onTouch = (e: TouchEvent) => {
       const pen = Array.from(e.changedTouches).find((t) => (t as Touch & { touchType?: string }).touchType === 'stylus');
       const target = e.target as Element;
+      if (!pen && target === canvasRef.current) {
+        // Keeps away the iPadOS undo and redo bar. One finger is left alone, for its double click.
+        if (e.type === 'touchstart') several = e.targetTouches.length > 1;
+        if (several) e.preventDefault();
+        return;
+      }
       // Sliders still drag, and handwriting into the text box is wanted.
       if (!pen || target.closest('input, textarea')) return;
       e.preventDefault();
@@ -481,6 +499,7 @@ export function CanvasStage() {
     if (e.pointerType === 'touch' && e.isPrimary) {
       // Primary means no other touch is down, so a lift was missed. A finger still counted would make this one a pinch.
       palms.current.clear();
+      touchStart.current?.down.clear();
       for (const [id, p] of pointers.current) {
         if (p.type !== 'touch') continue;
         pointers.current.delete(id);
@@ -506,13 +525,23 @@ export function CanvasStage() {
     // preventDefault also stops the browser moving focus, so do it here: this
     // commits open text and frees the keyboard from the title, slider or a button.
     const focused = document.activeElement as HTMLElement | null;
-    if (focused && focused !== document.body) {
-      const typing = focused.matches('textarea, input:not([type=range])');
-      focused.blur();
-      // That click only finished the typing.
-      if (typing) return;
+    const typing = focused?.matches('textarea, input:not([type=range])');
+    if (focused && focused !== document.body) focused.blur();
+    const { camera, objects, past, future, touchDraw, setTouchDraw, setCamera } = useEditor.getState();
+    if (e.pointerType === 'touch') {
+      const start = touchStart.current;
+      if (start?.down.size) {
+        start.down.set(e.pointerId, screenPoint(e));
+        start.fingers++;
+      } else if (held.length === 0) {
+        const down = new Map([[e.pointerId, screenPoint(e)]]);
+        // Right after the pencil it may be the palm, which must not undo.
+        const moved = e.timeStamp - penAt.current < PALM_MS;
+        touchStart.current = { at: e.timeStamp, camera, objects, past, future, down, fingers: 1, moved };
+      }
     }
-    const { camera, objects, touchDraw, setTouchDraw, setCamera } = useEditor.getState();
+    // That click only finished the typing.
+    if (typing) return;
     if (e.pointerType === 'pen') {
       penAt.current = e.timeStamp;
       picked.current = false;
@@ -534,8 +563,6 @@ export function CanvasStage() {
         if (now !== palm.objects && past[past.length - 1]?.objects === palm.objects) revert();
         setCamera(palm.camera);
       }
-    } else if (e.pointerType === 'touch' && held.length === 0) {
-      touchStart.current = { at: e.timeStamp, camera, objects };
     }
     const st = useEditor.getState();
     const screen = screenPoint(e);
@@ -682,6 +709,8 @@ export function CanvasStage() {
     const st = useEditor.getState();
     const screen = screenPoint(e);
     if (e.pointerType === 'pen' && !picked.current) penAt.current = e.timeStamp;
+    const landed = touchStart.current?.down.get(e.pointerId);
+    if (landed && Math.hypot(screen.x - landed.x, screen.y - landed.y) > FINGER_TAP_PX) touchStart.current!.moved = true;
     // An ignored touch or a hovering pencil must not move anything.
     const down = pointers.current.has(e.pointerId);
     if (down || e.pointerType !== 'touch') updateEraserCursor(screen);
@@ -842,6 +871,7 @@ export function CanvasStage() {
 
   function onPointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
     palms.current.delete(e.pointerId);
+    if (e.pointerType === 'touch') finishFingerTap(e);
     if (!pointers.current.delete(e.pointerId)) return;
     if (e.pointerType === 'pen') penAt.current = e.timeStamp;
     // The system took this touch back, usually because it was a palm.
@@ -851,6 +881,23 @@ export function CanvasStage() {
     if (e.type === 'pointerup' && e.pointerType === 'pen') finishDoubleTap(e.timeStamp);
     updateEraserCursor(screenPoint(e));
     schedule();
+  }
+
+  function finishFingerTap(e: ReactPointerEvent<HTMLCanvasElement>) {
+    const t = touchStart.current;
+    if (!t?.down.delete(e.pointerId)) return;
+    if (e.type === 'pointercancel') t.moved = true;
+    if (t.down.size > 0 || t.moved || e.timeStamp - t.at >= FINGER_TAP_MS || (t.fingers !== 2 && t.fingers !== 3)) return;
+    // Take back what the fingers did as they landed: ink, erasing (which clears the redo steps), zoom, an open text box.
+    cancelGesture();
+    if (editingRef.current) beginEditing(null);
+    const { camera, objects, past, future } = t;
+    useEditor.setState({ camera, objects, past, future });
+    const { undo, redo } = useEditor.getState();
+    if (t.fingers === 2) undo();
+    else redo();
+    // Or a pencil landing next would take the redo back as a palm's mark.
+    touchStart.current = null;
   }
 
   /** Safari keeps the pencil's own double tap (on its side) from web pages, so two taps of the tip switch tools. */
