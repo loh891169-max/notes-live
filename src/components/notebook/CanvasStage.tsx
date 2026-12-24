@@ -51,6 +51,11 @@ const PALM_MS = 500;
 const AFTER_PEN_MS = 100;
 /** Holding the pen this long at the end of a stroke snaps it to a clean shape. */
 const HOLD_MS = 500;
+/** Two pencil taps this close in time and place (screen px) switch between pen and eraser. Dots of a colon are further apart. */
+const DOUBLE_TAP_MS = 350;
+const DOUBLE_TAP_PX = 8;
+/** A second landing sooner than this is the pencil bouncing. */
+const BOUNCE_MS = 50;
 
 type Gesture =
   | { kind: 'pan'; start: Vec; camera: Camera }
@@ -80,6 +85,10 @@ export function CanvasStage() {
   const hold = useRef<{ at: Vec; timer: number }>({ at: { x: 0, y: 0 }, timer: 0 });
   /** A tool was picked since the pencil last touched the page, so its hovering is only it leaving. */
   const picked = useRef(false);
+  /** The pencil's last landing, until it moves: whether it is the second of two taps, and the page before the first. */
+  const tap = useRef<(Vec & { at: number; second: boolean; before: Pick<ReturnType<typeof useEditor.getState>, 'objects' | 'past' | 'future'> }) | null>(null);
+  /** The eraser mode a double tap goes back to. */
+  const lastEraser = useRef<'eraser-object' | 'eraser-pixel'>('eraser-object');
   /** Ignored touches that are still on the screen. */
   const palms = useRef(new Set<number>());
   /** When the first finger landed, and the page at that moment. */
@@ -104,6 +113,8 @@ export function CanvasStage() {
         if (s.tool === prev.tool) return;
         penAt.current = -Infinity;
         picked.current = true;
+        tap.current = null;
+        if (prev.tool === 'eraser-object' || prev.tool === 'eraser-pixel') lastEraser.current = prev.tool;
       }),
     [],
   );
@@ -530,6 +541,15 @@ export function CanvasStage() {
     const screen = screenPoint(e);
     pointers.current.set(e.pointerId, { ...screen, type: e.pointerType });
     canvas.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'pen') {
+      const last = tap.current;
+      const near = last && Math.hypot(screen.x - last.x, screen.y - last.y) <= DOUBLE_TAP_PX;
+      const gap = last ? e.timeStamp - last.at : Infinity;
+      if (!near || gap >= BOUNCE_MS) {
+        const second = Boolean(near && !last.second && gap < DOUBLE_TAP_MS);
+        tap.current = { ...screen, at: e.timeStamp, second, before: second && last ? last.before : { objects: st.objects, past: st.past, future: st.future } };
+      }
+    }
 
     const touches = Array.from(pointers.current.values()).filter((p) => p.type === 'touch');
     if (e.pointerType === 'touch' && touches.length === 2) {
@@ -667,6 +687,7 @@ export function CanvasStage() {
     if (down || e.pointerType !== 'touch') updateEraserCursor(screen);
     if (!down) return;
     pointers.current.set(e.pointerId, { ...screen, type: e.pointerType });
+    if (e.pointerType === 'pen' && tap.current && Math.hypot(screen.x - tap.current.x, screen.y - tap.current.y) > 4) tap.current = null;
 
     if (pinch.current && pointers.current.size >= 2) {
       const [a, b] = Array.from(pointers.current.values());
@@ -827,8 +848,23 @@ export function CanvasStage() {
     if (e.type === 'pointercancel' && e.pointerType === 'touch') cancelGesture();
     if (pointers.current.size < 2) pinch.current = null;
     endGesture();
+    if (e.type === 'pointerup' && e.pointerType === 'pen') finishDoubleTap(e.timeStamp);
     updateEraserCursor(screenPoint(e));
     schedule();
+  }
+
+  /** Safari keeps the pencil's own double tap (on its side) from web pages, so two taps of the tip switch tools. */
+  function finishDoubleTap(now: number) {
+    const { tool, setTool } = useEditor.getState();
+    const t = tap.current;
+    const erasing = tool === 'eraser-object' || tool === 'eraser-pixel';
+    if (!t?.second || now - t.at >= DOUBLE_TAP_MS || !(erasing || tool === 'pen')) return;
+    // Takes back the dots, or what the taps erased.
+    useEditor.setState(t.before);
+    setTool(erasing ? 'pen' : lastEraser.current);
+    // Unlike picking a tool in the toolbar, the hand is still on the page: keep ignoring the palm.
+    penAt.current = now;
+    picked.current = false;
   }
 
   /** Finishes what the pointer was doing, keeping what it drew. */

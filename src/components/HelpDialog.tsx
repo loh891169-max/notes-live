@@ -24,7 +24,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl+scroll, Ctrl+0', 'Zoom / reset zoom'],
   ['Touch', 'Two fingers zoom and pan. The touch button sets whether one finger draws'],
   ['Reference picture', 'Drag to move, pinch or Ctrl+scroll to zoom, two fingers or Shift+drag to turn'],
-  ['Pencil', 'Press harder for a thicker line. Your palm is ignored while you write'],
+  ['Pencil', 'Press harder for a thicker line. Your palm is ignored while you write. Tap the tip twice on one spot to switch between pen and eraser'],
 ];
 
 export function HelpDialog({ onClose }: { onClose: () => void }) {

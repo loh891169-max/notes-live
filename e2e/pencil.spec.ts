@@ -589,3 +589,58 @@ test('the hint on an empty page stays in the middle of the screen at one size', 
     }
   }
 });
+
+const tapAt = (x: number, y: number): Step[] => [['down', 'pen', 1, x, y], 30, ['move', 'pen', 1, x + 1, y], ['up', 'pen', 1, x + 1, y]];
+
+test('two quick pencil taps switch between pen and eraser and leave the page as it was', async ({ page }) => {
+  await play(page, [...stroke('pen', 1, 200, 200), LATER]);
+  const history = () => page.evaluate(() => (window as any).editor.getState().past.length);
+  const before = await editor(page);
+  const steps = await history();
+  // On the stroke, so the eraser's taps hit it.
+  const twice = [...tapAt(200, 200), 100, ...tapAt(203, 202)];
+  // The eraser mode in use comes back.
+  for (const eraser of ['eraser-object', 'eraser-pixel']) {
+    await set(page, { tool: eraser });
+    for (const tool of ['pen', eraser]) {
+      await play(page, [...twice, LATER]);
+      const after = await editor(page);
+      expect(after.tool).toBe(tool);
+      expect(after.objects).toEqual(before.objects);
+      expect(await history()).toBe(steps);
+    }
+  }
+});
+
+test('a palm right after a double tap does nothing', async ({ page }) => {
+  await play(page, [...stroke('pen', 1, 600, 500), LATER]);
+  await set(page, { touchDraw: true });
+  const before = await editor(page);
+  await play(page, [...tapAt(200, 200), 100, ...tapAt(200, 200), 200, ...stroke('touch', 2, 600, 500)]);
+  const after = await editor(page);
+  expect(after.tool).toBe('eraser-object');
+  expect(after.objects).toEqual(before.objects);
+});
+
+test('dots, bounces, strokes and other tools are not a double tap', async ({ page }) => {
+  const cases: Array<[steps: Step[], marks: number]> = [
+    // A colon.
+    [[...tapAt(200, 200), 100, ...tapAt(200, 214)], 2],
+    // Too slow.
+    [[...tapAt(300, 200), 500, ...tapAt(300, 200)], 2],
+    // A bounce.
+    [[['down', 'pen', 1, 400, 200], ['up', 'pen', 1, 400, 200], ['down', 'pen', 1, 400, 200], ['up', 'pen', 1, 400, 200]], 2],
+    // A dot, then a stroke from the same place.
+    [[...tapAt(500, 200), 100, ...stroke('pen', 1, 500, 200)], 2],
+  ];
+  let total = 0;
+  for (const [steps, marks] of cases) {
+    await play(page, [...steps, LATER]);
+    const { tool, objects } = await editor(page);
+    expect(tool).toBe('pen');
+    expect(objects).toHaveLength((total += marks));
+  }
+  await set(page, { tool: 'select' });
+  await play(page, [...tapAt(200, 400), 100, ...tapAt(200, 400)]);
+  expect((await editor(page)).tool).toBe('select');
+});
