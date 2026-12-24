@@ -126,14 +126,31 @@ textarea:focus-visible {
   color: var(--ink-soft);
 }
 
-.icon-btn:hover,
 .icon-btn[aria-pressed='true'] {
   background: rgba(30, 29, 26, 0.07);
   color: var(--ink);
 }
 
+/* On touch, hover would stay on after a tap and look like a button that is switched on. */
+@media (hover: hover) {
+  .icon-btn:hover {
+    background: rgba(30, 29, 26, 0.07);
+    color: var(--ink);
+  }
+
+  .zoom-btn:hover,
+  .zoom-value:hover {
+    background: rgba(30, 29, 26, 0.055);
+  }
+
+  [data-theme='dark'] :is(.icon-btn, .zoom-btn, .zoom-value):hover {
+    background: #333;
+    color: var(--ink);
+  }
+}
+
 /* Dims at once, with no motion: the editor's are tapped all the time. */
-.icon-btn:active {
+:is(.icon-btn, .zoom-btn, .zoom-value):active:not(:disabled) {
   opacity: 0.6;
 }
 
@@ -1133,10 +1150,6 @@ textarea:focus-visible {
   color: #4a463d;
 }
 
-.zoom-btn:hover {
-  background: rgba(30, 29, 26, 0.055);
-}
-
 .zoom-value {
   min-width: 48px;
   height: 30px;
@@ -1147,10 +1160,6 @@ textarea:focus-visible {
   color: var(--ink-soft);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-
-.zoom-value:hover {
-  background: rgba(30, 29, 26, 0.055);
 }
 
 /* ---------- notebook loading / missing ---------- */
@@ -1557,7 +1566,7 @@ textarea:focus-visible {
   color: var(--ink-soft);
 }
 
-[data-theme='dark'] :is(.btn.ghost, .icon-btn, .back-btn, .tool-btn:not(.active):not(:disabled), .zoom-btn, .zoom-value, .mini-btn:not(.active)):hover,
+[data-theme='dark'] :is(.btn.ghost, .back-btn, .tool-btn:not(.active):not(:disabled), .mini-btn:not(.active)):hover,
 [data-theme='dark'] .tool-btn.on,
 [data-theme='dark'] .icon-btn[aria-pressed='true'],
 [data-theme='dark'] .notebook-title:hover {
