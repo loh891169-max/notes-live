@@ -17,7 +17,8 @@ export function TopBar({ onBack, reference, onReference }: TopBarProps) {
   const title = useEditor((s) => s.title);
   const setTitle = useEditor((s) => s.setTitle);
   const color = useEditor((s) => s.notebookColor);
-  const status = useEditor((s) => s.status);
+  const live = useEditor((s) => s.status);
+  const [status, setStatus] = useState(live);
   const isA4 = useEditor((s) => s.layout !== 'infinite');
   const before = useRef(title);
   const [help, setHelp] = useState(false);
@@ -29,6 +30,13 @@ export function TopBar({ onBack, reference, onReference }: TopBarProps) {
     window.addEventListener('show-help', show);
     return () => window.removeEventListener('show-help', show);
   }, []);
+
+  // Every stroke saves, mostly within milliseconds: only a slow save shows, or the label would flicker while drawing.
+  useEffect(() => {
+    if (live !== 'saving') return setStatus(live);
+    const timer = window.setTimeout(() => setStatus(live), 400);
+    return () => window.clearTimeout(timer);
+  }, [live]);
 
   async function savePdf() {
     const st = useEditor.getState();

@@ -110,8 +110,10 @@ export function GitHubDialog({ onClose, onReceived }: { onClose: () => void; onR
           <p className="modal-text">
             Connected to <strong>{settings.repo}</strong>. Upload a notebook with the arrow button on its card.
           </p>
-          {busy && <p className="layout-hint">Working…</p>}
-          {files?.length === 0 && <p className="layout-hint">Nothing uploaded yet.</p>}
+          {/* One line for every state, so that a refresh does not move the list. */}
+          <p className="layout-hint" role="status">
+            {busy ? 'Working…' : files && (files.length ? 'Notebooks on GitHub' : 'Nothing uploaded yet.')}
+          </p>
           <ul className="remote-list">
             {files?.map((file) => (
               <li key={file.path}>
@@ -119,7 +121,7 @@ export function GitHubDialog({ onClose, onReceived }: { onClose: () => void; onR
                   <strong>{file.title}</strong>
                   <span>{STATUS[file.status]}</span>
                 </div>
-                <button className="btn ghost small" disabled={busy} onClick={() => void get(file)}>
+                <button className="btn ghost small" aria-disabled={busy} onClick={() => !busy && void get(file)}>
                   Get
                 </button>
               </li>
@@ -137,7 +139,8 @@ export function GitHubDialog({ onClose, onReceived }: { onClose: () => void; onR
             >
               Disconnect
             </button>
-            <button className="btn ghost" disabled={busy} onClick={() => void refresh(settings)}>
+            {/* Not `disabled`, which would drop keyboard focus. */}
+            <button className="btn ghost" aria-disabled={busy} onClick={() => !busy && void refresh(settings)}>
               Refresh
             </button>
           </div>

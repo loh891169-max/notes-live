@@ -58,7 +58,9 @@ export function LibraryScreen() {
     setMessage(`Uploading "${notebook.title}"…`);
     try {
       const sent = await upload(settings, notebook.id, (q) => window.confirm(q));
-      setMessage(sent ? `Uploaded "${notebook.title}" to GitHub.` : null);
+      const done = sent ? `Uploaded "${notebook.title}" to GitHub.` : null;
+      setMessage(done);
+      setTimeout(() => setMessage((now) => (now === done ? null : now)), 5000);
     } catch (err) {
       console.error(err);
       setMessage(null);
@@ -156,7 +158,8 @@ export function LibraryScreen() {
               if (file) void openBackup(file);
             }}
           />
-          {notebooks && notebooks.length > 0 && (
+          {/* Also while loading, so the header does not shift when the notebooks arrive. */}
+          {notebooks?.length !== 0 && (
             <button className="btn primary" onClick={() => setDialog({ kind: 'create' })}>
               <Icon name="plus" size={16} />
               New notebook
@@ -175,7 +178,11 @@ export function LibraryScreen() {
           )}
         </div>
 
-        {error && <div className="error-banner">{error}</div>}
+        {error && (
+          <div className="error-banner" role="alert">
+            {error}
+          </div>
+        )}
         {message && (
           <div className="sync-message" role="status">
             {message}
@@ -362,7 +369,13 @@ function NotebookDialog({
   const [look, setLook] = useState<Partial<Paper>>({});
   // Until a pattern is picked, each layout starts with the page it always had.
   const paper = { ...look, pattern: look.pattern ?? defaultPattern(layout) };
-  const submit = () => onSubmit(name, color, layout, paper);
+  // Each outcome closes the dialog, so a quick second tap must not submit again.
+  const submitted = useRef(false);
+  const submit = () => {
+    if (submitted.current) return;
+    submitted.current = true;
+    onSubmit(name, color, layout, paper);
+  };
 
   return (
     <Modal

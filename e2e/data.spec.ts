@@ -108,6 +108,17 @@ test('editing a cover keeps changes made to the notebook since the library was s
   expect(stored).toMatchObject({ title: 'Renamed', paper: { pattern: 'grid', color: '#1c2740' } });
 });
 
+test('a double tap on Create notebook makes one notebook', async ({ page }) => {
+  await page.getByRole('button', { name: /first notebook/ }).click();
+  await page.getByRole('button', { name: 'Create notebook' }).evaluate((el: HTMLElement) => {
+    el.click();
+    el.click();
+  });
+  await page.waitForSelector('.scene-canvas');
+  const count = await page.evaluate(async () => (await (await import('/src/db/db.ts' as string)).listNotebooks()).length);
+  expect(count).toBe(1);
+});
+
 test('a notebook that cannot be created says so', async ({ page }) => {
   await page.evaluate(() => {
     IDBObjectStore.prototype.put = () => {
