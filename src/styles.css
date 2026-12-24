@@ -12,6 +12,8 @@
   --accent: #1f1f1d;
   --danger: #b4433a;
   --blue: #3b7dd8;
+  /* As Apple's floating controls: a hairline edge, then soft, wide and faint. */
+  --bar-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 4px 12px rgba(0, 0, 0, 0.08), 0 8px 24px 2px rgba(0, 0, 0, 0.08);
   color-scheme: light;
 }
 
@@ -755,6 +757,14 @@ textarea:focus-visible {
 
 /* ---------- floating bars ---------- */
 
+.toolbar,
+.tool-options,
+.zoom-controls {
+  border: 1px solid transparent;
+  background: var(--card);
+  box-shadow: var(--bar-shadow);
+}
+
 .toolbar {
   position: absolute;
   bottom: 22px;
@@ -764,12 +774,7 @@ textarea:focus-visible {
   align-items: center;
   gap: 2px;
   padding: 6px;
-  border: 1px solid var(--line);
   border-radius: 15px;
-  background: var(--card);
-  box-shadow:
-    0 12px 30px -16px rgba(30, 29, 26, 0.42),
-    0 1px 3px rgba(30, 29, 26, 0.06);
   transform: translateX(-50%);
 }
 
@@ -961,10 +966,7 @@ textarea:focus-visible {
   width: max-content;
   max-width: calc(100vw - 32px);
   padding: 7px 11px;
-  border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--card);
-  box-shadow: 0 10px 24px -16px rgba(30, 29, 26, 0.38);
   transform: translateX(-50%);
 }
 
@@ -1063,10 +1065,7 @@ textarea:focus-visible {
   align-items: center;
   gap: 2px;
   padding: 5px;
-  border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--card);
-  box-shadow: 0 10px 24px -16px rgba(30, 29, 26, 0.38);
 }
 
 .object-count {
@@ -1488,6 +1487,8 @@ textarea:focus-visible {
   --accent: #5f7192;
   --danger: #d62a3f;
   --blue: #8ea2c2;
+  /* Black hardly shows on a dark page, so it is stronger and the edge is light. */
+  --bar-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 4px 12px rgba(0, 0, 0, 0.24), 0 8px 24px 2px rgba(0, 0, 0, 0.24);
   color-scheme: dark;
 }
 
@@ -1503,7 +1504,7 @@ textarea:focus-visible {
   background: #262626;
 }
 
-[data-theme='dark'] :is(.toolbar, .tool-options, .zoom-controls, .reference-window, .modal) {
+[data-theme='dark'] :is(.reference-window, .modal) {
   border: 1px solid var(--line);
   box-shadow: 0 12px 30px -16px #000;
 }
